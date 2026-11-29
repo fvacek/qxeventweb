@@ -93,12 +93,23 @@ const OpenedEvent = (props: EventProps) => {
     applyEventConfig(result);
   };
 
-  // Set while our own openEvent call is pending, its `isOpenChng true` signal must not trigger another reset.
-  let openingEvent = false;
+  // Number of our own pending openEvent calls, their `isOpenChng true` signal must not trigger another reset.
+  // A counter, not a flag, so an overlapping load finishing first doesn't clear it for the other one.
+  let pendingOpens = 0;
+
+  // Each load bumps it; a load that is no longer the latest one (navigated to another event,
+  // reset or reconnect meanwhile) stops and leaves the state to the newer load.
+  let loadSeq = 0;
 
   /** `reset` drops all event state and remounts the tabs, as if the event was opened for the first time. */
   const loadEventConfig = async (reset = false) => {
+    const seq = ++loadSeq;
     const event_id = eventId();
+    // The route can also change to an id that starts no new load (e.g. an invalid one).
+    const isCurrent = () => seq === loadSeq && eventId() === event_id;
+    // Drop the responses of reloads started before this load, they may belong to the previous event.
+    ++eventRecordSeq;
+    ++configSeq;
     // Only the first load of an event shows the loading state; reloads after a reconnect
     // update the config in place, so the tabs (and their selections) stay mounted.
     const initial = reset || untrack(eventRecord)?.id !== event_id;
@@ -119,20 +130,21 @@ const OpenedEvent = (props: EventProps) => {
     try {
       // open event
       const eventIdParam = makeMapRecursive(parse(EventIdParamSchema, { event_id }));
-      openingEvent = true;
+      pendingOpens++;
       const open_event_result = await callRpcMethod(`${appConfig.eventCtlApiPath()}`, "openEvent", eventIdParam)
-        .finally(() => { openingEvent = false; });
+        .finally(() => { pendingOpens--; });
+      if (!isCurrent()) return;
       const { mount_point } = parse(OpenEventResultSchema, rpcMapToObject(open_event_result));
       console.log("Loading event_mount_point:", mount_point);
 
       await Promise.all([reloadEventRecord(), reloadConfigTable()]);
     } catch (error) {
       console.error("Failed to load event config:", error);
-      // A load for an event we already navigated away from must not affect the current one.
-      if (eventId() !== event_id) return;
+      // A superseded load (e.g. for an event we already navigated away from) must not affect the current one.
+      if (!isCurrent()) return;
       setError(`Failed to load event config: ${error instanceof Error ? error.message : 'Unknown error'}`);
     } finally {
-      if (eventId() === event_id) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 
@@ -157,7 +169,7 @@ const OpenedEvent = (props: EventProps) => {
       // qxeventd closes the event when its DB is replaced (and reopens it), on expiry or on request;
       // the data shown may be stale then, so the whole event state is reset and reloaded.
       subscribeSignal(client, ShvRI.fromPathMethodSignal(appConfig.eventApiPath(eid), "", "isOpenChng"), (_path, _signal, param) => {
-        if (param === true && openingEvent) return;
+        if (param === true && pendingOpens > 0) return;
         console.log(`Event ${eid} ${param === true ? "opened" : "closed"}, resetting event state`);
         scheduleEventReset();
       });
