@@ -92,11 +92,15 @@ const OpenedEvent = (props: EventProps) => {
     applyEventConfig(result);
   };
 
-  const loadEventConfig = async () => {
+  // Set while our own openEvent call is pending, its `isOpenChng true` signal must not trigger another reset.
+  let openingEvent = false;
+
+  /** `reset` drops all event state and remounts the tabs, as if the event was opened for the first time. */
+  const loadEventConfig = async (reset = false) => {
     const event_id = eventId();
     // Only the first load of an event shows the loading state; reloads after a reconnect
     // update the config in place, so the tabs (and their selections) stay mounted.
-    const initial = untrack(eventRecord)?.id !== event_id;
+    const initial = reset || untrack(eventRecord)?.id !== event_id;
 
     if (appConfig.debug) {
       console.log("Loading event config for event ID:", event_id);
@@ -106,6 +110,7 @@ const OpenedEvent = (props: EventProps) => {
       setEventRecord(undefined);
       setEventConfig(reconcile(new EventConfig()));
       setWorkingStage(undefined);
+      setRecchngReceived(null);
       setLoading(true);
     }
     setError("");
@@ -113,7 +118,9 @@ const OpenedEvent = (props: EventProps) => {
     try {
       // open event
       const eventIdParam = makeMapRecursive(parse(EventIdParamSchema, { event_id }));
-      const open_event_result = await callRpcMethod(`${appConfig.eventCtlApiPath()}`, "openEvent", eventIdParam);
+      openingEvent = true;
+      const open_event_result = await callRpcMethod(`${appConfig.eventCtlApiPath()}`, "openEvent", eventIdParam)
+        .finally(() => { openingEvent = false; });
       const { mount_point } = parse(OpenEventResultSchema, rpcMapToObject(open_event_result));
       console.log("Loading event_mount_point:", mount_point);
 
@@ -150,6 +157,16 @@ const OpenedEvent = (props: EventProps) => {
       // the first callback, so a remounted OpenedEvent would never get signals unless the
       // previous instance unsubscribes.
       onCleanup(() => { void client.unsubscribe("qxeventweb", ri); });
+
+      // qxeventd closes the event when its DB is replaced (and reopens it), on expiry or on request;
+      // the data shown may be stale then, so the whole event state is reset and reloaded.
+      const isOpenRi = ShvRI.fromPathMethodSignal(appConfig.eventApiPath(eid), "", "isOpenChng");
+      client.subscribe("qxeventweb", isOpenRi, (_path: string, _signal: string, param?: RpcValue) => {
+        if (param === true && openingEvent) return;
+        console.log(`Event ${eid} ${param === true ? "opened" : "closed"}, resetting event state`);
+        scheduleEventReset();
+      });
+      onCleanup(() => { void client.unsubscribe("qxeventweb", isOpenRi); });
     }
   });
 
@@ -171,6 +188,9 @@ const OpenedEvent = (props: EventProps) => {
   };
   const scheduleConfigReload = debounced(reloadConfigTable, "event config");
   const scheduleEventRecordReload = debounced(reloadEventRecord, "event record");
+  // A DB replacement emits `isOpenChng` false and true right after each other, they are handled as one reset.
+  // The reset reopens a closed event, the page shows it, so it has to be open.
+  const scheduleEventReset = debounced(() => loadEventConfig(true), "event");
 
   createEffect(() => {
     const recchng = recchngReceived();
