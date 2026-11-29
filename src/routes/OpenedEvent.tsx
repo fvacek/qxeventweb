@@ -9,6 +9,7 @@ import { RecChng, RecChngSchema, SqlOperation } from "~/schema/rpc-sql-schema";
 import { parse } from "valibot";
 import { EventIdParamSchema, EventRecord, EventRecordSchema, OpenEventResultSchema } from "~/schema/event-record-schema";
 import { makeMapRecursive, rpcMapToObject } from "~/lib/utils";
+import { subscribeSignal } from "~/lib/rpc";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "~/components/ui/tabs";
 import { StageControl } from "~/components/StageControl";
 import EventInfoTab from "~/components/EventInfoTab";
@@ -145,28 +146,21 @@ const OpenedEvent = (props: EventProps) => {
       const client = wsClient()!;
       // Subscribe to event SQL path (used by LateEntries)
       console.log("Subscribing SQL recchng", appConfig.eventSqlApiPath(eid));
-      const ri = ShvRI.fromPathMethodSignal(appConfig.eventSqlApiPath(eid), "", "recchng");
-      client.subscribe("qxeventweb", ri, (path: string, signal: string, param?: RpcValue) => {
+      subscribeSignal(client, ShvRI.fromPathMethodSignal(appConfig.eventSqlApiPath(eid), "", "recchng"), (_path, _signal, param) => {
         try {
           setRecchngReceived(parse(RecChngSchema, param));
         } catch (error) {
           console.error("Error parsing event recchng:", error, param);
         }
       });
-      // libshv-js ignores a repeated subscribe for the same subscriber/path/signal and keeps
-      // the first callback, so a remounted OpenedEvent would never get signals unless the
-      // previous instance unsubscribes.
-      onCleanup(() => { void client.unsubscribe("qxeventweb", ri); });
 
       // qxeventd closes the event when its DB is replaced (and reopens it), on expiry or on request;
       // the data shown may be stale then, so the whole event state is reset and reloaded.
-      const isOpenRi = ShvRI.fromPathMethodSignal(appConfig.eventApiPath(eid), "", "isOpenChng");
-      client.subscribe("qxeventweb", isOpenRi, (_path: string, _signal: string, param?: RpcValue) => {
+      subscribeSignal(client, ShvRI.fromPathMethodSignal(appConfig.eventApiPath(eid), "", "isOpenChng"), (_path, _signal, param) => {
         if (param === true && openingEvent) return;
         console.log(`Event ${eid} ${param === true ? "opened" : "closed"}, resetting event state`);
         scheduleEventReset();
       });
-      onCleanup(() => { void client.unsubscribe("qxeventweb", isOpenRi); });
     }
   });
 
