@@ -168,11 +168,17 @@ export function WsClientProvider(props: { children: JSX.Element }) {
         onConnectionFailure: (error: Error) => {
           if (!isCurrent()) return;
           clearConnectionTimeout();
-          stopAutoReconnect();
           // Check if it's likely an authentication error
           const msg = error.message.toLowerCase();
           const isAuthError = msg.includes("auth") || msg.includes("login") || msg.includes("credential");
           reportFailure(isAuthError ? "AuthError" : "Error", error.message);
+          // Retrying rejected credentials is pointless, other failures may be transient
+          // (e.g. the broker restarting), so keep reconnecting after those.
+          if (isAuthError) {
+            stopAutoReconnect();
+          } else {
+            startAutoReconnect();
+          }
         },
         onRequest: (shvPath: string) => {
           if (appConfig.debug) {
