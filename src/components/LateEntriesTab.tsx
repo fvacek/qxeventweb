@@ -11,7 +11,7 @@ import { useAuth } from "~/context/AuthContext";
 import { useQxEventApi } from "~/api/qxeventApi";
 import { applyRecChngToLateEntries, compareOptional, type RunnerEntryRow } from "~/lib/runnerEntry";
 import { createLiveRows, errorMessage } from "~/lib/reactive";
-import type { RecChng } from "~/schema/rpc-sql-schema";
+import { type RecChng, SqlOperation } from "~/schema/rpc-sql-schema";
 import type { Listen } from "~/lib/emitter";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { EventRecord } from "~/schema/event-record-schema";
@@ -209,8 +209,28 @@ const LateEntriesTab = (props: {
     setStatusFilter(filter === "All" ? undefined : filter as LateEntryStatusFilter);
   };
 
+  /**
+   * The recchng of an inserted change has no run data and no class name, they are only filled
+   * from other rows if any; fetch the complete row and replace the provisional one.
+   */
+  const fetchInsertedRow = async (changeId: number) => {
+    const stage = workingStage();
+    if (stage === undefined) return;
+    try {
+      const row = await api.getLateEntry(props.eventId, stage, shownOwner(), changeId);
+      live.setRows(prev => row
+        ? prev.map(r => r.change?.id === changeId ? row : r)
+        : prev.filter(r => r.change?.id !== changeId));
+    } catch (error) {
+      console.warn(`Fetch of late entry ${changeId} failed:`, error);
+    }
+  };
+
   props.onRecchng(recchng => {
     live.setRows(prev => applyRecChngToLateEntries(prev, recchng, shownOwner()));
+    if (recchng.table === "qxchanges" && recchng.op === SqlOperation.Insert && typeof recchng.id === "number") {
+      void fetchInsertedRow(recchng.id);
+    }
   });
 
   return (

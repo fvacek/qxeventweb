@@ -23,4 +23,10 @@ describe("queries", () => {
     expect(lateEntriesQuery(2, undefined)).not.toContain("qxchanges.user_id =");
     expect(lateEntriesQuery(2, undefined)).toContain("qxchanges.stage_id = 2");
   });
+
+  it("filter late entries by change id only when one is given", () => {
+    expect(lateEntriesQuery(2, undefined, 9)).toContain("AND qxchanges.id = 9");
+    expect(lateEntriesQuery(2, undefined)).not.toContain("qxchanges.id =");
+    expect(() => lateEntriesQuery(2, undefined, 1.5)).toThrow();
+  });
 });

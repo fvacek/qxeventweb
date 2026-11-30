@@ -47,9 +47,14 @@ export function runsQuery(className: string, stage: number): string {
     ORDER BY runs.starttimems ASC`;
 }
 
-/** Late entries of the stage, newest first; see `parseRunnerEntryRows`. @param ownerId when set, only this user's ones. */
-export function lateEntriesQuery(stage: number, ownerId: string | undefined): string {
+/**
+ * Late entries of the stage, newest first; see `parseRunnerEntryRows`.
+ * @param ownerId when set, only this user's ones.
+ * @param changeId when set, only this one.
+ */
+export function lateEntriesQuery(stage: number, ownerId: string | undefined, changeId?: number): string {
   const ownerFilter = ownerId === undefined ? "" : `AND qxchanges.user_id = ${sqlQuotedString(ownerId)}`;
+  const changeFilter = changeId === undefined ? "" : `AND qxchanges.id = ${sqlInt(changeId)}`;
   return `SELECT ${RUNNER_ROW_COLUMNS},
       COALESCE(classes.name, qxclasses.name) AS class_name
     FROM qxchanges
@@ -59,6 +64,7 @@ export function lateEntriesQuery(stage: number, ownerId: string | undefined): st
     LEFT JOIN classes AS qxclasses ON qxclasses.id = qxchanges.foreign_id AND qxchanges.foreign_table = 'classes' AND qxchanges.data_type = 'LateEntry'
     WHERE qxchanges.stage_id = ${sqlInt(stage)}
       ${ownerFilter}
+      ${changeFilter}
     ORDER BY qxchanges.id DESC`;
 }
 

@@ -91,6 +91,10 @@ export function useQxEventApi() {
     listLateEntries: async (eventId: number, stage: number, ownerId: string | undefined): Promise<RunnerEntryRow[]> =>
       parseRunnerEntryRows(await query(eventId, lateEntriesQuery(stage, ownerId))),
 
+    /** One late entry of the stage, undefined when it is not there or not owned by `ownerId` (when set). */
+    getLateEntry: async (eventId: number, stage: number, ownerId: string | undefined, changeId: number): Promise<RunnerEntryRow | undefined> =>
+      parseRunnerEntryRows(await query(eventId, lateEntriesQuery(stage, ownerId, changeId)))[0],
+
     findRegistrations: async (eventId: number, registration: string): Promise<Record<string, TableCell>[]> => {
       const table = createSqlTable(await query(eventId, registrationQuery(registration)));
       return Array.from({ length: table.rowCount() }, (_, i) => table.recordAt(i));
