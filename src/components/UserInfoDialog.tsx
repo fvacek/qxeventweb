@@ -8,9 +8,6 @@ import {
 import { Button } from "~/components/ui/button";
 import { useAuth, type AuthUser } from "~/context/AuthContext";
 import { showToast } from "~/components/ui/toast";
-import { logoutService } from "~/auth/logout";
-import { useWsClient } from "~/context/WsClient";
-import { useAppConfig } from "~/context/AppConfig";
 
 interface UserInfoDialogProps {
   isOpen: boolean;
@@ -19,24 +16,14 @@ interface UserInfoDialogProps {
 }
 
 const UserInfoDialog: Component<UserInfoDialogProps> = (props) => {
-  const { setUser } = useAuth();
-  const { reconnectWithNewUrl } = useWsClient();
-  const appConfig = useAppConfig();
+  const { signOut } = useAuth();
   const [isLoggingOut, setIsLoggingOut] = createSignal(false);
 
   const handleLogout = async () => {
     try {
       setIsLoggingOut(true);
 
-      // Use logout service to handle cleanup
-      await logoutService.logout();
-
-      // Clear the user from context
-      setUser(null);
-
-      // The broker connection still carries the sign-in token, reconnect with the
-      // configured URL (without the token) so the server stops seeing the user.
-      reconnectWithNewUrl(appConfig.brokerUrl);
+      await signOut();
 
       // Show success message
       showToast({

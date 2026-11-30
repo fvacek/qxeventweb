@@ -1,86 +1,40 @@
 import { Component, createSignal, onMount } from "solid-js";
-import { useAuth, type AuthUser } from "~/context/AuthContext";
+import { useAuth } from "~/context/AuthContext";
 import {
   googleAuthService,
-  type GoogleUser,
   type GoogleCredentialResponse,
 } from "~/auth/google-auth";
 import { showToast } from "~/components/ui/toast";
-import { useWsClient } from "~/context/WsClient";
-import { useAppConfig } from "~/context/AppConfig";
+
+/** Broker login token prefix of a Google ID token. */
+const GOOGLE_TOKEN_PREFIX = "oauth2-google:";
 
 interface GoogleSignInProps {
-  onSuccess?: (user: AuthUser) => void
-  onError?: (error: Error) => void
   buttonText?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin'
   theme?: 'outline' | 'filled_blue' | 'filled_black'
   size?: 'large' | 'medium' | 'small'
   width?: number
 }
 
+/** Google sign-in button, the credential is handed to the broker, see `AuthProvider.signIn`. */
 const GoogleSignIn: Component<GoogleSignInProps> = (props) => {
-  const { setUser } = useAuth();
-  const wsClient = useWsClient();
-  const appConfig = useAppConfig();
-  const [isLoading, setIsLoading] = createSignal(false);
+  const { signIn } = useAuth();
   const [error, setError] = createSignal<string | null>(null);
   let buttonRef: HTMLDivElement | undefined;
 
-  const convertGoogleUserToAuthUser = (googleUser: GoogleUser): AuthUser => {
-    return {
+  const handleCredential = (response: GoogleCredentialResponse) => {
+    const googleUser = googleAuthService.parseCredentialResponse(response);
+    if (!googleUser) {
+      console.error("Failed to parse Google credential response");
+      showToast({ title: "Sign in failed", description: "Failed to parse Google credential response", variant: "error" });
+      return;
+    }
+    setError(null);
+    signIn(GOOGLE_TOKEN_PREFIX + response.credential, {
       email: googleUser.email,
       name: googleUser.name,
-      avatar: googleUser.picture
-    }
-  }
-
-  const handleSignInSuccess = (googleUser: GoogleUser) => {
-    console.log('Google sign-in successful:', googleUser)
-    const authUser = convertGoogleUserToAuthUser(googleUser)
-    setUser(authUser)
-    props.onSuccess?.(authUser)
-    showToast({
-      title: "Sign in successful",
-      description: `Welcome, ${googleUser.name}!`,
-      variant: "success"
-    })
-  }
-
-  const handleSignInError = (error: Error) => {
-    console.error("Google sign-in error:", error);
-    setError(error.message);
-    props.onError?.(error);
-    showToast({
-      title: "Sign in failed",
-      description: error.message,
-      variant: "error",
+      avatar: googleUser.picture,
     });
-  };
-
-  const handleCredentialSignIn = async () => {
-    try {
-      setIsLoading(true);
-      setError(null);
-      const googleUser = await googleAuthService.signInWithCredential()
-      handleSignInSuccess(googleUser)
-    } catch (error) {
-      handleSignInError(error as Error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleTokenSignIn = async () => {
-    try {
-      setIsLoading(true);
-      setError(null);
-      const { user: googleUser } = await googleAuthService.signInWithToken()
-      handleSignInSuccess(googleUser)
-    } catch (error) {
-      handleSignInError(error as Error);
-    } finally {
-      setIsLoading(false);
-    }
   };
 
   onMount(async () => {
@@ -89,26 +43,7 @@ const GoogleSignIn: Component<GoogleSignInProps> = (props) => {
         // Add event listener for the custom Google sign-in event
         buttonRef.addEventListener(
           "googleSignIn",
-          ((event: CustomEvent<GoogleCredentialResponse>) => {
-            const token = event.detail;
-
-            const broker_url = URL.parse(appConfig.brokerUrl);
-            if (broker_url) {
-              broker_url.searchParams.delete("user");
-              broker_url.searchParams.delete("password");
-              broker_url.searchParams.set("token", "oauth2-google:" + token.credential);
-              wsClient.reconnectWithNewUrl(broker_url.toString());
-            }
-
-            const user = googleAuthService.parseCredentialResponse(token);
-            if (user) {
-              handleSignInSuccess(user);
-            } else {
-              handleSignInError(
-                new Error("Failed to parse Google credential response"),
-              );
-            }
-          }) as EventListener,
+          ((event: CustomEvent<GoogleCredentialResponse>) => handleCredential(event.detail)) as EventListener,
         );
 
         // Render the Google sign-in button
@@ -131,7 +66,7 @@ const GoogleSignIn: Component<GoogleSignInProps> = (props) => {
       {/* Google Identity Services Button */}
       <div
         ref={buttonRef}
-        class={`google-signin-button ${isLoading() ? "google-signin-loading" : ""}`}
+        class="google-signin-button"
       />
 
       {/* Error display */}

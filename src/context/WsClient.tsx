@@ -9,6 +9,7 @@ import {
 } from "solid-js";
 import { WsClient } from "libshv-js";
 import { useAppConfig } from "./AppConfig";
+import { isLoginRejected } from "~/lib/rpc";
 import { showToast } from "~/components/ui/toast";
 
 type WsClientStatus =
@@ -21,7 +22,12 @@ type WsClientStatus =
 interface WsClientContextValue {
   wsClient: Accessor<WsClient | null>;
   status: Accessor<WsClientStatus>;
+  /** Broker URL of the current connection (attempt), it carries the login. */
+  connectionUrl: Accessor<string>;
+  /** Message of the last connection failure, set with the "Error" / "AuthError" status. */
+  failureMessage: Accessor<string>;
   reconnect: () => void;
+  /** Connects with another URL (another login), also when a connection attempt is in progress. */
   reconnectWithNewUrl: (newUrl: string) => void;
 }
 
@@ -39,6 +45,8 @@ export function WsClientProvider(props: { children: JSX.Element }) {
 
   const appConfig = useAppConfig();
   let currentBrokerUrl = appConfig.brokerUrl;
+  const [connectionUrl, setConnectionUrl] = createSignal(currentBrokerUrl);
+  const [failureMessage, setFailureMessage] = createSignal("");
 
   const clearConnectionTimeout = () => {
     if (connectionTimeout) {
@@ -49,9 +57,14 @@ export function WsClientProvider(props: { children: JSX.Element }) {
 
   const reportFailure = (newStatus: "Error" | "AuthError", message: string) => {
     console.log(`Connection failed: ${message}`);
-    setStatus(newStatus);
-    // Don't spam a toast on every auto-reconnect attempt
-    if (!hasConnectedSuccessfully) {
+    batch(() => {
+      setFailureMessage(message);
+      setStatus(newStatus);
+    });
+    // Don't spam a toast on every auto-reconnect attempt. A failure of a sign-in token login
+    // is reported by AuthProvider.
+    const tokenLogin = !!URL.parse(currentBrokerUrl)?.searchParams.get("token");
+    if (!hasConnectedSuccessfully && !tokenLogin) {
       showToast({ title: "Connection failed", description: message, variant: "destructive" });
     }
   };
@@ -85,9 +98,10 @@ export function WsClientProvider(props: { children: JSX.Element }) {
     }, AUTO_RECONNECT_INTERVAL_MS);
   };
 
-  const createConnection = () => {
+  /** `force` replaces a connection attempt in progress, e.g. one with another login. */
+  const createConnection = (force = false) => {
     // Prevent multiple simultaneous connection attempts
-    if (status() === "Connecting") {
+    if (!force && status() === "Connecting") {
       if (appConfig.debug) {
         console.log("Skipping connection attempt - already connecting");
       }
@@ -106,6 +120,7 @@ export function WsClientProvider(props: { children: JSX.Element }) {
     // Batch the state updates to prevent race conditions
     batch(() => {
       setWsClient(null);
+      setConnectionUrl(currentBrokerUrl);
       setStatus("Connecting");
     });
 
@@ -162,9 +177,7 @@ export function WsClientProvider(props: { children: JSX.Element }) {
         onConnectionFailure: (error: Error) => {
           if (!isCurrent()) return;
           clearConnectionTimeout();
-          // Check if it's likely an authentication error
-          const msg = error.message.toLowerCase();
-          const isAuthError = msg.includes("auth") || msg.includes("login") || msg.includes("credential");
+          const isAuthError = isLoginRejected(error);
           reportFailure(isAuthError ? "AuthError" : "Error", error.message);
           // Retrying rejected credentials is pointless, other failures may be transient
           // (e.g. the broker restarting), so keep reconnecting after those.
@@ -208,7 +221,7 @@ export function WsClientProvider(props: { children: JSX.Element }) {
     currentBrokerUrl = newUrl;
     hasConnectedSuccessfully = false;
     stopAutoReconnect();
-    createConnection();
+    createConnection(true);
   };
 
   onCleanup(() => {
@@ -224,7 +237,7 @@ export function WsClientProvider(props: { children: JSX.Element }) {
 
   return (
     <WsClientContext.Provider
-      value={{ wsClient: wsClient, status, reconnect, reconnectWithNewUrl }}
+      value={{ wsClient, status, connectionUrl, failureMessage, reconnect, reconnectWithNewUrl }}
     >
       {props.children}
     </WsClientContext.Provider>

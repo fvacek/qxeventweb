@@ -5,7 +5,7 @@ import UserInfoDialog from "./UserInfoDialog";
 import "./UserLoginIndicator.css";
 
 const UserLoginIndicator: Component = () => {
-  const { user } = useAuth();
+  const { user, pendingUser } = useAuth();
   const [userInfoDialogIsOpen, setUserInfoDialogIsOpen] = createSignal(false);
   const [avatarError, setAvatarError] = createSignal(false);
 
@@ -61,6 +61,8 @@ const UserLoginIndicator: Component = () => {
             user={user()!}
           />
         </>
+      ) : pendingUser() ? (
+        <span class="login-button" aria-live="polite">Signing in…</span>
       ) : (
         <GoogleSignIn
           buttonText="signin"

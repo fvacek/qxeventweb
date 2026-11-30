@@ -1,4 +1,4 @@
-import { RpcMessage, RpcValue, ShvRI, WsClient } from "libshv-js";
+import { ERROR_CODE, ErrorCode, RpcMessage, RpcValue, ShvRI, WsClient, type ErrorMap } from "libshv-js";
 import { onCleanup } from "solid-js";
 
 export const callRpcMethod = async (
@@ -61,3 +61,17 @@ export const subscribeSignal = (
     });
   });
 };
+
+/**
+ * Whether a WsClient `onConnectionFailure` error means the broker rejected the login, so retrying it is pointless.
+ *
+ * libshv-js reports through `onConnectionFailure` only an RPC error answering the `hello` / `login` handshake
+ * (an unreachable broker shows as a close instead). The broker rejects a login with a generic error code
+ * (`MethodCallException`, e.g. "Invalid login credentials."), so any handshake error counts as a rejection,
+ * except a timeout or cancellation, which may be transient.
+ */
+export function isLoginRejected(error: Error): boolean {
+  const code = (error as { err_info?: ErrorMap }).err_info?.[ERROR_CODE];
+  if (typeof code !== "number") return false;
+  return code !== ErrorCode.MethodCallTimeout && code !== ErrorCode.MethodCallCancelled;
+}
