@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { useAppConfig } from "~/context/AppConfig";
 import { useWsClient } from "~/context/WsClient";
 import { createSqlTable } from "~/lib/SqlTable";
@@ -10,6 +10,7 @@ import { formatStartTime, fullName, sqlQuotedString } from "~/lib/runnerEntry";
 import { applyRecChngToResults, isFinished, isOnCourse, rankResults, resultStatus, toBoolean, type ResultRow } from "~/lib/results";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { RecChng } from "~/schema/rpc-sql-schema";
+import type { Listen } from "~/lib/emitter";
 
 // A new competitor's runs arrive as separate inserts followed by updates, so the reload waits for them.
 const RESULTS_RELOAD_DELAY_MS = 1000;
@@ -31,7 +32,7 @@ export default function ResultsTab(props: {
   eventId: number;
   eventConfig: () => EventConfig;
   workingStage: () => number | undefined;
-  recchngReceived: () => RecChng | null;
+  onRecchng: Listen<RecChng>;
 }) {
   const appConfig = useAppConfig();
   const { wsClient, status } = useWsClient();
@@ -186,15 +187,10 @@ export default function ResultsTab(props: {
   };
   onCleanup(() => clearTimeout(reloadTimer));
 
-  createEffect(() => {
-    const recchng = props.recchngReceived();
-    if (!recchng) return;
-    // Untracked, re-running on class / stage change would apply the same recchng twice.
-    untrack(() => {
-      const { rows, reload } = applyRecChngToResults(results(), recchng, workingStage(), classDef()?.id);
-      setResults(rows);
-      if (reload) scheduleReload();
-    });
+  props.onRecchng(recchng => {
+    const { rows, reload } = applyRecChngToResults(results(), recchng, workingStage(), classDef()?.id);
+    setResults(rows);
+    if (reload) scheduleReload();
   });
 
   createEffect(() => {

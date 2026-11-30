@@ -1,4 +1,4 @@
-import { createSignal, createEffect, createMemo, onCleanup, Show, untrack } from "solid-js";
+import { createSignal, createEffect, createMemo, onCleanup, Show } from "solid-js";
 
 import { Button } from "~/components/ui/button";
 import { Table, type TableColumn } from "~/components/ui/table";
@@ -13,6 +13,7 @@ import { RUNNER_ROW_COLUMNS, applyRecChngToRuns, compareOptional, parseRunnerRow
 import { num } from "~/lib/recChng";
 import { callRpcMethod } from "~/lib/rpc";
 import type { RecChng } from "~/schema/rpc-sql-schema";
+import type { Listen } from "~/lib/emitter";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { EventRecord } from "~/schema/event-record-schema";
 
@@ -110,7 +111,7 @@ const StartTab = (props: {
   eventRecord: () => EventRecord | undefined,
   currentStage: () => number | undefined,
   workingStage: () => number | undefined,
-  recchngReceived: () => RecChng | null,
+  onRecchng: Listen<RecChng>,
   onNewLateEntrySaved?: () => void,
 }) => {
   const { wsClient, status } = useWsClient();
@@ -162,14 +163,11 @@ const StartTab = (props: {
   };
   onCleanup(() => clearTimeout(reloadTimer));
 
-  createEffect(() => {
-    const recchng = props.recchngReceived();
-    if (!recchng) return;
-    // Untracked, re-running on class change would apply the same recchng twice.
-    untrack(() => setRows(applyRecChngToRuns(rows(), recchng, record => {
+  props.onRecchng(recchng => {
+    setRows(applyRecChngToRuns(rows(), recchng, record => {
       const classId = num(record?.classid);
       if (classId !== undefined && classId === classDef()?.id) scheduleReload();
-    })));
+    }));
   });
 
   createEffect(() => {

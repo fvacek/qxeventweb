@@ -10,6 +10,7 @@ import { parse } from "valibot";
 import { EventIdParamSchema, EventRecord, EventRecordSchema, OpenEventResultSchema } from "~/schema/event-record-schema";
 import { makeMapRecursive, rpcMapToObject } from "~/lib/utils";
 import { subscribeSignal } from "~/lib/rpc";
+import { createEmitter } from "~/lib/emitter";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "~/components/ui/tabs";
 import { StageControl } from "~/components/StageControl";
 import EventInfoTab from "~/components/EventInfoTab";
@@ -34,7 +35,7 @@ const OpenedEvent = (props: EventProps) => {
   const appConfig = useAppConfig();
   const { wsClient, status } = useWsClient();
   const { user } = useAuth();
-  const { recchngReceived: eventsRecchng } = useSubscribe();
+  const { onRecchng: onEventsRecchng } = useSubscribe();
 
   // Derived from the route param, so navigating to another event reloads instead of keeping the old one.
   const eventId = () => parseInt(props.event_id_str);
@@ -44,7 +45,8 @@ const OpenedEvent = (props: EventProps) => {
   const [eventRecord, setEventRecord] = createSignal<EventRecord | undefined>(undefined);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string>("");
-  const [recchngReceived, setRecchngReceived] = createSignal<RecChng | null>(null);
+  // recchng of the event DB, delivered to the tabs.
+  const eventRecchng = createEmitter<RecChng>();
   const [activeTab, setActiveTab] = createSignal("runs");
 
   const callRpcMethod = async (shvPath: string | undefined, method: string, params?: RpcValue, requestUserId?: boolean) => {
@@ -122,7 +124,6 @@ const OpenedEvent = (props: EventProps) => {
       setEventRecord(undefined);
       setEventConfig(reconcile(new EventConfig()));
       setWorkingStage(undefined);
-      setRecchngReceived(null);
       setLoading(true);
     }
     setError("");
@@ -160,7 +161,7 @@ const OpenedEvent = (props: EventProps) => {
       console.log("Subscribing SQL recchng", appConfig.eventSqlApiPath(eid));
       subscribeSignal(client, ShvRI.fromPathMethodSignal(appConfig.eventSqlApiPath(eid), "", "recchng"), (_path, _signal, param) => {
         try {
-          setRecchngReceived(parse(RecChngSchema, param));
+          eventRecchng.emit(parse(RecChngSchema, param));
         } catch (error) {
           console.error("Error parsing event recchng:", error, param);
         }
@@ -198,18 +199,15 @@ const OpenedEvent = (props: EventProps) => {
   // The reset reopens a closed event, the page shows it, so it has to be open.
   const scheduleEventReset = debounced(() => loadEventConfig(true), "event");
 
-  createEffect(() => {
-    const recchng = recchngReceived();
-    if (recchng?.table.toLowerCase() !== "config") return;
-    scheduleConfigReload();
+  eventRecchng.listen(recchng => {
+    if (recchng.table.toLowerCase() === "config") scheduleConfigReload();
   });
 
   // The events table lives in qxeventd's DB (SubscribeContext), not the event DB; owner and members
   // come from there, so organizer rights follow changes made while the event is open.
-  createEffect(() => {
-    const recchng = eventsRecchng();
-    if (recchng?.table !== "events" || recchng.op !== SqlOperation.Update) return;
-    if (recchng.id !== untrack(eventId)) return;
+  onEventsRecchng(recchng => {
+    if (recchng.table !== "events" || recchng.op !== SqlOperation.Update) return;
+    if (recchng.id !== eventId()) return;
     scheduleEventRecordReload();
   });
 
@@ -267,13 +265,13 @@ const OpenedEvent = (props: EventProps) => {
                 eventRecord={eventRecord}
                 currentStage={() => eventConfig.currentStage}
                 workingStage={workingStage}
-                recchngReceived={recchngReceived}
+                onRecchng={eventRecchng.listen}
                 onNewLateEntrySaved={() => setActiveTab("late_entries")}
               />
             </TabsContent>
 
             <TabsContent value="results" class="space-y-4">
-              <ResultsTab eventId={eventId()} eventConfig={() => eventConfig} workingStage={workingStage} recchngReceived={recchngReceived} />
+              <ResultsTab eventId={eventId()} eventConfig={() => eventConfig} workingStage={workingStage} onRecchng={eventRecchng.listen} />
             </TabsContent>
 
             <TabsContent value="late_entries" class="space-y-4">
@@ -283,7 +281,7 @@ const OpenedEvent = (props: EventProps) => {
                 eventRecord={eventRecord}
                 currentStage={() => eventConfig.currentStage}
                 workingStage={workingStage}
-                recchngReceived={recchngReceived}
+                onRecchng={eventRecchng.listen}
               />
             </TabsContent>
           </Tabs>

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal } from "solid-js";
 
 import { Button } from "~/components/ui/button";
 import { FlexDropdown } from "~/components/ui/flexdropdown";
@@ -19,6 +19,7 @@ import {
 } from "~/lib/runnerEntry";
 import { callRpcMethod } from "~/lib/rpc";
 import type { RecChng } from "~/schema/rpc-sql-schema";
+import type { Listen } from "~/lib/emitter";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { EventRecord } from "~/schema/event-record-schema";
 
@@ -176,7 +177,7 @@ const LateEntriesTab = (props: {
   eventRecord: () => EventRecord | undefined;
   currentStage: () => number | undefined;
   workingStage: () => number | undefined;
-  recchngReceived: () => RecChng | null;
+  onRecchng: Listen<RecChng>;
 }) => {
   const { wsClient, status } = useWsClient();
   const appConfig = useAppConfig();
@@ -231,11 +232,8 @@ const LateEntriesTab = (props: {
     setStatusFilter(filter === "All" ? undefined : filter as LateEntryStatusFilter);
   };
 
-  createEffect(() => {
-    const recchng = props.recchngReceived();
-    if (!recchng) return;
-    // Untracked, re-running on user / config change would apply the same recchng twice.
-    const ownerId = untrack(() => currentUserIsOrganizer() ? undefined : user()?.email ?? "");
+  props.onRecchng(recchng => {
+    const ownerId = currentUserIsOrganizer() ? undefined : user()?.email ?? "";
     setRows(prev => applyRecChngToLateEntries(prev, recchng, ownerId));
   });
 

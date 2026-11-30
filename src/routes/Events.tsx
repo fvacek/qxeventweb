@@ -1,4 +1,4 @@
-import { Index, createMemo, createSignal, createEffect, untrack } from "solid-js";
+import { Index, createMemo, createSignal, createEffect } from "solid-js";
 import QRCode from "qrcode";
 
 import { Button } from "~/components/ui/button";
@@ -63,22 +63,11 @@ function EventsTable() {
   const { wsClient, status } = useWsClient();
   const appConfig = useAppConfig();
   const { user } = useAuth();
-  const { recchngReceived } = useSubscribe();
+  const { onRecchng } = useSubscribe();
 
   const [tableRecords, setTableRecords] = createSignal<EventTableRecord[]>([]);
 
   const [loading, setLoading] = createSignal(false);
-
-  createEffect(() => {
-    const recchng = recchngReceived();
-    if (recchng) {
-      untrack(() => {
-        // setTableRecords() causes infinite reactive recursion without this untrack
-        // nobody knows why
-        processRecChng(recchng);
-      });
-    }
-  });
 
   const processRecChng = (recchng: RecChng) => {
     const { table, id, record, op } = recchng;
@@ -106,6 +95,7 @@ function EventsTable() {
       }
     }
   };
+  onRecchng(processRecChng);
 
   const reloadTable = async () => {
     setLoading(true);
