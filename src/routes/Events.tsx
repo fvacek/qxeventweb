@@ -18,34 +18,14 @@ import {
   TextFieldInput,
   TextFieldLabel,
 } from "~/components/ui/text-field";
-import { useWsClient } from "~/context/WsClient";
 import { showToast } from "~/components/ui/toast";
-import { useAppConfig } from "~/context/AppConfig";
-import { useAuth } from "~/context/AuthContext";
-
-import { useSubscribe } from "~/context/SubscribeContext";
-import { parse } from "valibot";
-import {
-  copyRecordChanges as copyValidFieldsToRpcMap,
-  isRecordEmpty,
-  makeMapRecursive,
-  rpcMapToObject,
-} from "~/lib/utils";
-import { RecChng, SqlOperation } from "~/schema/rpc-sql-schema";
-import { callRpcMethod } from "~/lib/rpc";
 import { DateTimeField } from "~/components/ui/date-time-field";
-import {
-  ApiTokenParamSchema,
-  CreateEventParamSchema,
-  CreateEventResultSchema,
-  EventIdParamSchema,
-  EventRecordSchema,
-  EventRecordTableSchema,
-  UpdateEventRecordParamSchema,
-  type EventDbMode,
-  type EventRecord,
-  type EventTableRecord,
-} from "~/schema/event-record-schema";
+import { useQxEventApi } from "~/api/qxeventApi";
+import { useAuth } from "~/context/AuthContext";
+import { copyRecordChanges, isRecordEmpty } from "~/lib/utils";
+import { errorMessage } from "~/lib/reactive";
+import { createEventList } from "~/stores/eventList";
+import type { EventDbMode, EventRecord, EventTableRecord } from "~/schema/event-record-schema";
 
 const MEMBER_ROLES = ["Organizer", "Banned"] as const;
 type MemberRole = typeof MEMBER_ROLES[number];
@@ -60,87 +40,18 @@ function formatEventStart(rec: EventTableRecord): string {
 }
 
 function EventsTable() {
-  const { wsClient, status } = useWsClient();
-  const appConfig = useAppConfig();
+  const api = useQxEventApi();
   const { user } = useAuth();
-  const { onRecchng } = useSubscribe();
-
-  const [tableRecords, setTableRecords] = createSignal<EventTableRecord[]>([]);
-
-  const [loading, setLoading] = createSignal(false);
-
-  const processRecChng = (recchng: RecChng) => {
-    const { table, id, record, op } = recchng;
-    if (table === "events" && typeof id === "number") {
-      if (op === SqlOperation.Update) {
-        const originalEvent = tableRecords().find(rec => rec.id === id);
-        if (!!originalEvent) {
-          const updatedEvent = { ...originalEvent, ...record };
-          setTableRecords(prev => prev.map(event => event.id === updatedEvent.id ? updatedEvent : event));
-        }
-      } else if (op === SqlOperation.Insert) {
-        const originalEvent: EventTableRecord = {
-            id: id,
-            name: undefined,
-            date: undefined,
-            time: undefined,
-            stage_count: undefined,
-            owner: "",
-            db_mode: "Replica",
-        };
-        const updatedEvent = { ...originalEvent, ...record };
-        setTableRecords(prev => [...prev, updatedEvent]);
-      } else if (op === SqlOperation.Delete) {
-        setTableRecords(prev => prev.filter(event => event.id !== id));
-      }
-    }
-  };
-  onRecchng(processRecChng);
-
-  const reloadTable = async () => {
-    setLoading(true);
-
-    try {
-      const sql_select_result = await callRpcMethod(
-        wsClient(),
-        `${appConfig.eventCtlApiPath()}`,
-        "listEvents",
-      );
-      const record_list = parse(EventRecordTableSchema, sql_select_result);
-      setTableRecords(record_list);
-    } catch (error) {
-      console.error("RPC call failed:", error);
-      showToast({
-        title: "Reload table error",
-        description: (error as Error).message,
-        variant: "destructive",
-      });
-    }
-    setLoading(false);
-  };
+  const events = createEventList();
 
   const createEvent = async () => {
-    const currentUser = user();
     try {
-      const result = await callRpcMethod(
-        wsClient(),
-        `${appConfig.eventCtlApiPath()}`,
-        "createEvent",
-        makeMapRecursive(parse(CreateEventParamSchema, { owner: currentUser?.email || "" })),
-      );
-      const { event_id: eventId } = parse(CreateEventResultSchema, rpcMapToObject(result));
-      showToast({
-        title: `Create event ${eventId} success`,
-      });
-      // Reload table to show new record
-      // await reloadTable(); recchng will do this
+      const eventId = await api.createEvent(user()?.email || "");
+      showToast({ title: `Create event ${eventId} success` });
+      // The new event's row comes with its recchng.
       openEditRecordDialog(eventId, true);
     } catch (error) {
-      showToast({
-        title: "Create event error",
-        description: (error as Error).message,
-        variant: "destructive",
-      });
+      showToast({ title: "Create event error", description: errorMessage(error), variant: "destructive" });
     }
   };
 
@@ -215,24 +126,14 @@ function EventsTable() {
     }).then(setQrCodeDataURL).catch(() => setQrCodeDataURL(""));
   });
 
-  const getEventRecord = async (id: number) : Promise<EventRecord> => {
-    const eventData = await callRpcMethod(
-      wsClient()!,
-      appConfig.eventCtlApiPath(),
-      "readEventRecord",
-      makeMapRecursive(parse(EventIdParamSchema, { event_id: id })),
-    );
-    return parse(EventRecordSchema, rpcMapToObject(eventData));
-  };
-
   const openEditRecordDialog = async (id: number, provisional = false) => {
     try {
-      const record = await getEventRecord(id);
+      const record = await api.readEventRecord(id);
       setIsProvisionalEvent(provisional);
       loadedRecord = record;
       setFormData(record);
     } catch (error) {
-      showToast({ title: "Open event error", description: (error as Error).message, variant: "destructive" });
+      showToast({ title: "Open event error", description: errorMessage(error), variant: "destructive" });
     }
   };
 
@@ -262,50 +163,25 @@ function EventsTable() {
   // so diffing against it would send them as changed on every save.
   const updateRecordInDb = async (original: EventRecord, record: EventRecord) => {
     try {
-      const recChanges = copyValidFieldsToRpcMap(original, record);
-      if (!isRecordEmpty(recChanges)) {
-        const { event_id, change } = parse(UpdateEventRecordParamSchema, { event_id: record.id, change: recChanges });
-        const params = makeMapRecursive({ event_id, change: makeMapRecursive(change) });
-        await callRpcMethod(wsClient()!, appConfig.eventCtlApiPath(), "updateEventRecord", params);
+      const change = copyRecordChanges(original, record);
+      if (!isRecordEmpty(change)) {
+        await api.updateEventRecord(record.id, change);
         showToast({ title: "Update event success" });
       }
     } catch (error) {
-      showToast({ title: "Update event error", description: (error as Error).message, variant: "destructive" });
+      showToast({ title: "Update event error", description: errorMessage(error), variant: "destructive" });
     }
   };
 
-  const deleteRecordInDb = async (api_token: string) => {
+  const deleteRecordInDb = async (apiToken: string) => {
     try {
-      let res = await callRpcMethod(
-        wsClient(),
-        appConfig.eventCtlApiPath(),
-        "deleteEvent",
-        makeMapRecursive(parse(ApiTokenParamSchema, { api_token })),
-      );
-      if (res) {
-        showToast({
-          title: "Delete event success",
-        });
-      } else {
-        throw new Error("Failed to delete event");
-      }
+      await api.deleteEvent(apiToken);
+      showToast({ title: "Delete event success" });
     } catch (error) {
       console.error("Error deleting event:", error);
-      showToast({
-        title: "Delete event error",
-        description: (error as Error).message,
-        variant: "destructive",
-      });
+      showToast({ title: "Delete event error", description: errorMessage(error), variant: "destructive" });
     }
   };
-
-
-
-  createEffect(() => {
-    if (status() === "Connected") {
-      reloadTable();
-    }
-  });
 
   // Table columns configuration with sorting - optimized for mobile
   const columns: TableColumn<EventTableRecord>[] = [
@@ -386,8 +262,8 @@ function EventsTable() {
         <h2 class="text-xl sm:text-2xl font-bold">Events</h2>
         <div class="flex gap-2 flex-wrap">
           <Button onClick={createEvent} size="sm" class="text-xs" disabled={!user()?.email}>Create event</Button>
-          <Button variant="outline" onClick={reloadTable} disabled={loading()} size="sm" class="text-xs">
-            {loading() ? "Loading..." : "Refresh"}
+          <Button variant="outline" onClick={events.reload} disabled={events.loading()} size="sm" class="text-xs">
+            {events.loading() ? "Loading..." : "Refresh"}
           </Button>
         </div>
       </div>
@@ -396,9 +272,9 @@ function EventsTable() {
       <div class="rounded-md border overflow-x-auto min-w-0">
         <div class="min-w-105">
           <Table
-            data={tableRecords()}
+            data={events.rows()}
             columns={columns}
-            loading={loading()}
+            loading={events.loading()}
             emptyMessage="No events found"
             variant="striped"
             sortable={true}

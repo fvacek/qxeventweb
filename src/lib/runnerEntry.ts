@@ -65,7 +65,7 @@ export type RunnerEntryRow = {
   change?: QxChange;
 };
 
-/** Flat row as returned by the runs / late entries SQL queries, see `LATE_ENTRY_ROW_COLUMNS`. */
+/** Flat row as returned by the runs / late entries SQL queries, see `runsQuery` / `lateEntriesQuery` in `~/api/sql`. */
 const SqlRunnerRowSchema = object({
   run_id: optional(number()),
   competitor_id: optional(number()),
@@ -84,18 +84,6 @@ const SqlRunnerRowSchema = object({
   qxchange_data: optional(unknown()),
 });
 type SqlRunnerRow = InferOutput<typeof SqlRunnerRowSchema>;
-
-/** SELECT list of the runs / late entries queries, it has to match `SqlRowSchema`. */
-export const RUNNER_ROW_COLUMNS = `runs.id AS run_id, runs.siid, runs.starttimems,
-  competitors.id AS competitor_id, competitors.firstname, competitors.lastname, competitors.registration,
-  qxchanges.id AS qxchange_id, qxchanges.created AS qxchange_created,
-  qxchanges.status AS qxchange_status, qxchanges.status_message AS qxchange_status_message,
-  qxchanges.paid AS qxchange_paid,
-  qxchanges.data AS qxchange_data, qxchanges.user_id AS qxchange_user_id`;
-
-export function sqlQuotedString(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
-}
 
 function parseLateEntryData(data: unknown): LateEntry | undefined {
   try {

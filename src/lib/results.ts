@@ -1,3 +1,5 @@
+import type { RpcValue } from "libshv-js";
+import { createSqlTable } from "~/lib/SqlTable";
 import { normalizedRecChngRecord, num, str, type RecChngRecord } from "~/lib/recChng";
 import { compareOptional } from "~/lib/runnerEntry";
 import { type RecChng, SqlOperation } from "~/schema/rpc-sql-schema";
@@ -18,6 +20,29 @@ export type ResultRow = {
 
 export function toBoolean(value: unknown): boolean {
   return value === true || value === 1 || value === "1" || value === "true";
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const n = Number(value);
+  return Number.isNaN(n) ? undefined : n;
+}
+
+/** Parses the result of `resultsQuery`, the rows are not ranked yet. */
+export function parseResultRows(result: RpcValue): ResultRow[] {
+  const table = createSqlTable(result);
+  return Array.from({ length: table.rowCount() }, (_, i) => ({
+    id: Number(table.get(i, "id")),
+    starttimems: optionalNumber(table.get(i, "starttimems")),
+    timems: Number(table.get(i, "timems") ?? 0),
+    disqualified: toBoolean(table.get(i, "disqualified")),
+    mispunch: toBoolean(table.get(i, "mispunch")),
+    notcompeting: toBoolean(table.get(i, "notcompeting")),
+    competitor_id: Number(table.get(i, "competitor_id")),
+    firstname: table.get(i, "firstname")?.toString(),
+    lastname: table.get(i, "lastname")?.toString(),
+    registration: table.get(i, "registration")?.toString(),
+  }));
 }
 
 export function isFinished(row: ResultRow): boolean {

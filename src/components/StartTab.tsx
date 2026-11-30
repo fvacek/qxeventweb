@@ -1,35 +1,22 @@
-import { createSignal, createEffect, createMemo, onCleanup, Show } from "solid-js";
+import { createSignal, createMemo, Show } from "solid-js";
 
 import { Button } from "~/components/ui/button";
 import { Table, type TableColumn } from "~/components/ui/table";
 import { showToast } from "~/components/ui/toast";
-import { ClassSelector, type ClassDef } from "~/components/ClassSelector";
+import { ClassSelector } from "~/components/ClassSelector";
 import { runTableColumns } from "~/components/runTableColumns";
 import LateEntryDialog, { createLateEntryDialogController } from "~/components/LateEntryDialog";
 import { useWsClient } from "~/context/WsClient";
 import { useAuth } from "~/context/AuthContext";
-import { useAppConfig } from "~/context/AppConfig";
-import { RUNNER_ROW_COLUMNS, applyRecChngToRuns, compareOptional, parseRunnerRows, sqlQuotedString, type RunnerEntryRow } from "~/lib/runnerEntry";
+import { useQxEventApi } from "~/api/qxeventApi";
+import { applyRecChngToRuns, compareOptional, type RunnerEntryRow } from "~/lib/runnerEntry";
+import type { ClassDef } from "~/lib/classDef";
 import { num } from "~/lib/recChng";
-import { callRpcMethod } from "~/lib/rpc";
+import { createDebounced, createLiveRows, errorMessage } from "~/lib/reactive";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 import type { Listen } from "~/lib/emitter";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { EventRecord } from "~/schema/event-record-schema";
-
-function createRunsQuery(className: string, workingStage: number): string {
-  return `SELECT ${RUNNER_ROW_COLUMNS},
-                  classes.name AS class_name
-                FROM runs
-                INNER JOIN competitors ON runs.competitorid = competitors.id
-                INNER JOIN classes ON competitors.classid = classes.id AND classes.name = ${sqlQuotedString(className)}
-                LEFT JOIN qxchanges ON runs.id = qxchanges.foreign_id  AND qxchanges.foreign_table = 'runs'
-                  AND qxchanges.data_type = 'LateEntry'
-                  AND qxchanges.status = 'Pending'
-                WHERE runs.stageid = ${workingStage}
-                  AND runs.isRunning = true
-                ORDER BY runs.starttimems ASC`;
-}
 
 const NEW_COMPETITOR_RELOAD_DELAY_MS = 1000;
 
@@ -114,18 +101,27 @@ const StartTab = (props: {
   onRecchng: Listen<RecChng>,
   onNewLateEntrySaved?: () => void,
 }) => {
-  const { wsClient, status } = useWsClient();
-  const appConfig = useAppConfig();
+  const { status } = useWsClient();
+  const api = useQxEventApi();
   const { user } = useAuth();
 
   const [className, setClassName] = createSignal("");
   const [classDef, setClassDef] = createSignal<ClassDef | undefined>(undefined);
-  const [rows, setRows] = createSignal<RunnerEntryRow[]>([]);
-  const [loading, setLoading] = createSignal(false);
 
   const eventId = () => props.eventId;
   const currentStage = () => props.currentStage();
   const workingStage = () => props.workingStage();
+
+  const runs = createLiveRows({
+    args: () => {
+      const stage = workingStage();
+      if (status() !== "Connected" || stage === undefined || !className()) return undefined;
+      return { eventId: eventId(), className: className(), stage };
+    },
+    load: ({ eventId, className, stage }) => api.listRuns(eventId, className, stage),
+    onError: error => showToast({ title: "Reload table error", description: errorMessage(error), variant: "destructive" }),
+  });
+  const rows = runs.rows;
 
   const lateEntryDialog = createLateEntryDialogController({
     eventId,
@@ -140,41 +136,15 @@ const StartTab = (props: {
     updateErrorTitle: "Update run error",
   });
 
-  const reloadTable = async () => {
-    if (status() !== "Connected") return;
-    setLoading(true);
-    try {
-      const query = createRunsQuery(className(), workingStage() ?? 0);
-      const result = await callRpcMethod(wsClient()!, appConfig.eventSqlApiPath(props.eventId), "query", [query]);
-      setRows(parseRunnerRows(result));
-    } catch (error) {
-      showToast({ title: "Reload table error", description: (error as Error).message, variant: "destructive" });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   // A new competitor's runs arrive as separate inserts followed by updates (e.g. siId),
   // so the reload waits for them; further inserts postpone it again.
-  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
-  const scheduleReload = () => {
-    clearTimeout(reloadTimer);
-    reloadTimer = setTimeout(reloadTable, NEW_COMPETITOR_RELOAD_DELAY_MS);
-  };
-  onCleanup(() => clearTimeout(reloadTimer));
+  const scheduleReload = createDebounced(runs.reload, NEW_COMPETITOR_RELOAD_DELAY_MS);
 
   props.onRecchng(recchng => {
-    setRows(applyRecChngToRuns(rows(), recchng, record => {
+    runs.setRows(applyRecChngToRuns(rows(), recchng, record => {
       const classId = num(record?.classid);
       if (classId !== undefined && classId === classDef()?.id) scheduleReload();
     }));
-  });
-
-  createEffect(() => {
-    if (status() !== "Connected") return;
-    if (workingStage() === undefined) return;
-    if (!className()) return;
-    reloadTable();
   });
 
   return (
@@ -186,15 +156,15 @@ const StartTab = (props: {
             <Show when={user()?.email}>
               <Button onClick={lateEntryDialog.openNewEntryDialog} disabled={!className() || status() !== "Connected" || !lateEntryDialog.canEditRunRecords()}>New entry</Button>
             </Show>
-            <Button variant="outline" onClick={reloadTable} disabled={loading() || !className() || status() !== "Connected"}>
-              {loading() ? "Loading..." : "Refresh"}
+            <Button variant="outline" onClick={runs.reload} disabled={runs.loading() || !className() || status() !== "Connected"}>
+              {runs.loading() ? "Loading..." : "Refresh"}
             </Button>
           </div>
         </div>
         <RunsTable
           stageStart={lateEntryDialog.stageStart}
           rows={rows}
-          loading={loading}
+          loading={runs.loading}
           canEdit={lateEntryDialog.canEdit}
           onEditRun={lateEntryDialog.openEditDialog}
           showActions={() => !!user()?.email}

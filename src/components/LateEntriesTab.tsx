@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal } from "solid-js";
+import { createMemo, createSignal } from "solid-js";
 
 import { Button } from "~/components/ui/button";
 import { FlexDropdown } from "~/components/ui/flexdropdown";
@@ -8,16 +8,9 @@ import { runTableColumns } from "~/components/runTableColumns";
 import LateEntryDialog, { createLateEntryDialogController } from "~/components/LateEntryDialog";
 import { useWsClient } from "~/context/WsClient";
 import { useAuth } from "~/context/AuthContext";
-import { useAppConfig } from "~/context/AppConfig";
-import {
-  RUNNER_ROW_COLUMNS,
-  applyRecChngToLateEntries,
-  compareOptional,
-  parseRunnerEntryRows,
-  sqlQuotedString,
-  type RunnerEntryRow,
-} from "~/lib/runnerEntry";
-import { callRpcMethod } from "~/lib/rpc";
+import { useQxEventApi } from "~/api/qxeventApi";
+import { applyRecChngToLateEntries, compareOptional, type RunnerEntryRow } from "~/lib/runnerEntry";
+import { createLiveRows, errorMessage } from "~/lib/reactive";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 import type { Listen } from "~/lib/emitter";
 import type { EventConfig } from "~/lib/eventConfig";
@@ -62,20 +55,6 @@ function PaidIcon(props: { paid?: boolean }) {
       </span>
     )
     : <span class="text-muted-foreground" title="Unpaid" aria-label="Unpaid">—</span>;
-}
-
-function createLateEntriesQuery(workingStage: number, userId: string, currentUserIsOrganizer: boolean): string {
-  const ownerFilter = currentUserIsOrganizer ? "" : `AND qxchanges.user_id = ${sqlQuotedString(userId)}`;
-  return `SELECT ${RUNNER_ROW_COLUMNS},
-                  COALESCE(classes.name, qxclasses.name) AS class_name
-                FROM qxchanges
-                LEFT JOIN runs ON runs.id = qxchanges.foreign_id AND qxchanges.foreign_table = 'runs' AND qxchanges.data_type = 'LateEntry'
-                LEFT JOIN competitors ON runs.competitorid = competitors.id
-                LEFT JOIN classes ON competitors.classid = classes.id
-                LEFT JOIN classes AS qxclasses ON qxclasses.id = qxchanges.foreign_id AND qxchanges.foreign_table = 'classes' AND qxchanges.data_type = 'LateEntry'
-                WHERE qxchanges.stage_id = ${workingStage}
-                  ${ownerFilter}
-                ORDER BY qxchanges.id DESC`;
 }
 
 function LateEntriesTable(props: {
@@ -179,12 +158,10 @@ const LateEntriesTab = (props: {
   workingStage: () => number | undefined;
   onRecchng: Listen<RecChng>;
 }) => {
-  const { wsClient, status } = useWsClient();
-  const appConfig = useAppConfig();
+  const { status } = useWsClient();
+  const api = useQxEventApi();
   const { user } = useAuth();
 
-  const [rows, setRows] = createSignal<RunnerEntryRow[]>([]);
-  const [loading, setLoading] = createSignal(false);
   const [statusFilter, setStatusFilter] = createSignal<LateEntryStatusFilter | undefined>("Pending");
   const [ownerFilter, setOwnerFilter] = createSignal<string | undefined>(undefined);
 
@@ -199,19 +176,19 @@ const LateEntriesTab = (props: {
   });
   const currentUserIsOrganizer = lateEntryDialog.isOrganizer;
 
-  const reloadTable = async () => {
-    if (status() !== "Connected" || workingStage() === undefined) return;
-    setLoading(true);
-    try {
-      const query = createLateEntriesQuery(workingStage() ?? 0, user()?.email ?? "", currentUserIsOrganizer());
-      const result = await callRpcMethod(wsClient()!, appConfig.eventSqlApiPath(props.eventId), "query", [query]);
-      setRows(parseRunnerEntryRows(result));
-    } catch (error) {
-      showToast({ title: "Reload late entries error", description: (error as Error).message, variant: "destructive" });
-    } finally {
-      setLoading(false);
-    }
-  };
+  /** Owner whose late entries are shown, all of them (undefined) for an organizer. */
+  const shownOwner = () => currentUserIsOrganizer() ? undefined : user()?.email ?? "";
+
+  const live = createLiveRows({
+    args: () => {
+      const stage = workingStage();
+      if (status() !== "Connected" || stage === undefined) return undefined;
+      return { eventId: props.eventId, stage, ownerId: shownOwner() };
+    },
+    load: ({ eventId, stage, ownerId }) => api.listLateEntries(eventId, stage, ownerId),
+    onError: error => showToast({ title: "Reload late entries error", description: errorMessage(error), variant: "destructive" }),
+  });
+  const rows = live.rows;
 
   const tableRows = () => {
     const status = statusFilter();
@@ -233,14 +210,7 @@ const LateEntriesTab = (props: {
   };
 
   props.onRecchng(recchng => {
-    const ownerId = currentUserIsOrganizer() ? undefined : user()?.email ?? "";
-    setRows(prev => applyRecChngToLateEntries(prev, recchng, ownerId));
-  });
-
-  createEffect(() => {
-    if (status() !== "Connected") return;
-    if (workingStage() === undefined) return;
-    reloadTable();
+    live.setRows(prev => applyRecChngToLateEntries(prev, recchng, shownOwner()));
   });
 
   return (
@@ -267,8 +237,8 @@ const LateEntriesTab = (props: {
               variant="outline"
               size="sm"
             />
-            <Button variant="outline" onClick={reloadTable} disabled={loading() || status() !== "Connected"}>
-              {loading() ? "Loading..." : "Refresh"}
+            <Button variant="outline" onClick={live.reload} disabled={live.loading() || status() !== "Connected"}>
+              {live.loading() ? "Loading..." : "Refresh"}
             </Button>
           </div>
         </div>
@@ -276,7 +246,7 @@ const LateEntriesTab = (props: {
         <LateEntriesTable
           stageStart={lateEntryDialog.stageStart}
           rows={tableRows}
-          loading={loading}
+          loading={live.loading}
           canShowOwner={currentUserIsOrganizer}
           onEditRow={lateEntryDialog.openEditDialog}
         />

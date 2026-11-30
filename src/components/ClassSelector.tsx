@@ -1,20 +1,11 @@
-import { createEffect, createSignal } from "solid-js";
-
 import { FlexDropdown } from "~/components/ui/flexdropdown";
 import { showToast } from "~/components/ui/toast";
-import { useAppConfig } from "~/context/AppConfig";
+import { useQxEventApi } from "~/api/qxeventApi";
 import { useWsClient } from "~/context/WsClient";
-import { createSqlTable } from "~/lib/SqlTable";
-import { callRpcMethod } from "~/lib/rpc";
+import type { ClassDef } from "~/lib/classDef";
+import { createLiveRows, errorMessage } from "~/lib/reactive";
 
-export type ClassDef = {
-  id: number;
-  name: string;
-  start: number;
-  interval: number;
-  mapCount: number;
-};
-
+/** Classes of the working stage, the first one is selected whenever they are loaded. */
 export function ClassSelector(props: {
   className: () => string;
   setClassName: (name: string) => void;
@@ -22,46 +13,26 @@ export function ClassSelector(props: {
   eventId: () => number;
   workingStage: () => number | undefined;
 }) {
-  const { wsClient, status } = useWsClient();
-  const appConfig = useAppConfig();
-  const [classes, setClasses] = createSignal<ClassDef[]>([]);
+  const { status } = useWsClient();
+  const api = useQxEventApi();
 
-  async function loadClasses() {
-    try {
-      const result = await callRpcMethod(
-        wsClient()!,
-        appConfig.eventSqlApiPath(props.eventId()),
-        "query",
-        [`SELECT classes.id, classes.name,
-          classdefs.startTimeMin, classdefs.startIntervalMin, classdefs.mapCount
-          FROM classes, classdefs
-          WHERE classdefs.classid = classes.id AND classdefs.stageid = ${props.workingStage() ?? 0}
-          ORDER BY classes.name`],
-      );
-      const table = createSqlTable(result);
-      const classlist: ClassDef[] = Array.from({ length: table.rowCount() }, (_, i) => ({
-        id: Number(table.get(i, "id")),
-        name: String(table.get(i, "name")),
-        start: Number(table.get(i, "startTimeMin")),
-        interval: Number(table.get(i, "startIntervalMin")),
-        mapCount: Number(table.get(i, "mapCount")),
-      }));
-      setClasses(classlist);
-      if (classlist.length > 0) {
-        props.setClassName(classlist[0].name);
-        props.setClassDef(classlist[0]);
-      }
-    } catch (error) {
-      showToast({ title: "Load classes error", description: (error as Error).message, variant: "destructive" });
-    }
-  }
-
-  createEffect(() => {
-    if (status() === "Connected") loadClasses();
+  const classes = createLiveRows({
+    args: () => {
+      const stage = props.workingStage();
+      if (status() !== "Connected" || stage === undefined) return undefined;
+      return { eventId: props.eventId(), stage };
+    },
+    load: ({ eventId, stage }) => api.listClasses(eventId, stage),
+    onLoaded: classlist => {
+      if (classlist.length === 0) return;
+      props.setClassName(classlist[0].name);
+      props.setClassDef(classlist[0]);
+    },
+    onError: error => showToast({ title: "Load classes error", description: errorMessage(error), variant: "destructive" }),
   });
 
   const selectClass = (name: string) => {
-    const selectedClass = classes().find(c => c.name === name);
+    const selectedClass = classes.rows().find(c => c.name === name);
     props.setClassName(name);
     if (selectedClass) props.setClassDef(selectedClass);
   };
@@ -71,7 +42,7 @@ export function ClassSelector(props: {
       {props.className() && (
         <FlexDropdown
           value={props.className()}
-          options={classes().map(c => c.name)}
+          options={classes.rows().map(c => c.name)}
           onSelect={selectClass}
           variant="default"
           fullWidth={true}

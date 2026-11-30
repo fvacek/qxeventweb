@@ -15,22 +15,18 @@ import {
 } from "~/components/ui/text-field";
 import { SwitchField } from "~/components/ui/switch";
 import { showToast } from "~/components/ui/toast";
-import type { ClassDef } from "~/components/ClassSelector";
-import { useAppConfig } from "~/context/AppConfig";
+import { useQxEventApi } from "~/api/qxeventApi";
 import { useAuth } from "~/context/AuthContext";
-import { useWsClient } from "~/context/WsClient";
+import type { ClassDef } from "~/lib/classDef";
+import { errorMessage } from "~/lib/reactive";
 import {
   canEditLateEntry,
   effectiveStartTime,
   lateEntryKind,
-  lateEntryRpcParams,
-  sqlQuotedString,
   type LateEntry,
   type RunnerEntryRow,
   type RunInfo,
 } from "~/lib/runnerEntry";
-import { callRpcMethod } from "~/lib/rpc";
-import { createSqlTable } from "~/lib/SqlTable";
 import { EventConfig, isEventOrganizer } from "~/lib/eventConfig";
 import type { EventRecord } from "~/schema/event-record-schema";
 
@@ -73,8 +69,7 @@ export function createLateEntryDialogController(args: {
   onNewLateEntrySaved?: () => void;
   updateErrorTitle?: string;
 }) {
-  const { wsClient } = useWsClient();
-  const appConfig = useAppConfig();
+  const api = useQxEventApi();
   const { user } = useAuth();
   const [draft, setDraft] = createSignal<LateEntryDraft | undefined>(undefined);
 
@@ -150,23 +145,17 @@ export function createLateEntryDialogController(args: {
     if (!registration) return;
 
     try {
-      const result = await callRpcMethod(
-        wsClient()!,
-        appConfig.eventSqlApiPath(args.eventId()),
-        "query",
-        [`SELECT * FROM registrations WHERE registrations.registration = ${sqlQuotedString(registration)}`],
-      );
-      const table = createSqlTable(result);
-      if (table.rowCount() === 0) {
+      const records = await api.findRegistrations(args.eventId(), registration);
+      if (records.length === 0) {
         showToast({ title: "Registration not found", description: `No record found for registration ${registration}`, variant: "destructive" });
         return;
       }
-      if (table.rowCount() > 1) {
+      if (records.length > 1) {
         showToast({ title: "Registration not found", description: `Multiple records found for registration ${registration}`, variant: "destructive" });
         return;
       }
 
-      const regrec = table.recordAt(0);
+      const regrec = records[0];
       const regFirstname = regrec.firstname?.toString();
       const regLastname = regrec.lastname?.toString();
       const regSiid = regrec.siid === undefined || regrec.siid === null ? undefined : Number(regrec.siid);
@@ -182,7 +171,7 @@ export function createLateEntryDialogController(args: {
         },
       });
     } catch (error) {
-      showToast({ title: "Load registration error", description: (error as Error).message, variant: "destructive" });
+      showToast({ title: "Load registration error", description: errorMessage(error), variant: "destructive" });
     }
   };
 
@@ -195,11 +184,10 @@ export function createLateEntryDialogController(args: {
       return false;
     }
     try {
-      const params = lateEntryRpcParams(stageId, changeId, lateEntry);
-      await callRpcMethod(wsClient()!, appConfig.eventApiPath(args.eventId()), "updateLateEntry", params);
+      await api.updateLateEntry(args.eventId(), stageId, changeId, lateEntry);
       return true;
     } catch (error) {
-      showToast({ title: errorTitle(), description: (error as Error).message, variant: "destructive" });
+      showToast({ title: errorTitle(), description: errorMessage(error), variant: "destructive" });
       return false;
     }
   };
