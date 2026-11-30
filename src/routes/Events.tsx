@@ -146,6 +146,8 @@ function EventsTable() {
 
   // Edit dialog state — single signal holds the record being edited (null = closed)
   const [formData, setFormData] = createSignal<EventRecord | null>(null);
+  // The record as loaded when the dialog opened, the edits are diffed against it.
+  let loadedRecord: EventRecord | null = null;
   const [isProvisionalEvent, setIsProvisionalEvent] = createSignal(false);
 
   const isFormValid = () => !!(formData()?.name?.trim());
@@ -227,6 +229,7 @@ function EventsTable() {
     try {
       const record = await getEventRecord(id);
       setIsProvisionalEvent(provisional);
+      loadedRecord = record;
       setFormData(record);
     } catch (error) {
       showToast({ title: "Open event error", description: (error as Error).message, variant: "destructive" });
@@ -234,15 +237,17 @@ function EventsTable() {
   };
 
   const closeDialog = () => {
+    loadedRecord = null;
     setFormData(null);
     setIsProvisionalEvent(false);
   };
 
   const acceptEditRecordDialog = () => {
     const record = formData();
-    if (!record || !isFormValid()) return;
+    const original = loadedRecord;
+    if (!record || !original || !isFormValid()) return;
     closeDialog();
-    updateRecordInDb(record);
+    updateRecordInDb(original, record);
   };
 
   const deleteEditedRecord = async () => {
@@ -253,10 +258,9 @@ function EventsTable() {
     }
   };
 
-  const updateRecordInDb = async (record: EventRecord) => {
-    // Find the current version in the table to diff against
-    const original = tableRecords().find(r => r.id === record.id);
-    if (!original) return;
+  // Diffed against the full loaded record: a table row lacks `config` and `api_token`,
+  // so diffing against it would send them as changed on every save.
+  const updateRecordInDb = async (original: EventRecord, record: EventRecord) => {
     try {
       const recChanges = copyValidFieldsToRpcMap(original, record);
       if (!isRecordEmpty(recChanges)) {

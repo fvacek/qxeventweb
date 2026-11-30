@@ -17,8 +17,6 @@ declare global {
     }
 }
 
-// const Home = lazy(() => import("./routes/Home"))
-// const TableDemo = lazy(() => import("./routes/TableDemo"))
 const Events = lazy(() => import("./routes/Events"))
 const Event = lazy(() => import("./routes/OpenedEvent"))
 const NotFound = lazy(() => import("./routes/NotFound"))
@@ -29,12 +27,8 @@ if (app) {
         () => (
             <Router root={App}>
                 <Route path="/" component={Events} />
-                {/*<Route path="/table-demo" component={TableDemo} />*/}
                 <Route path="/events" component={Events} />
                 <Route path="/event/:id" component={(props) => <Event event_id_str={props.params.id!} />} />
-                {/*<Route path="/late-entries" component={LateEntries} />*/}
-                {/* Google auth now uses Identity Services - no callback route needed */}
-
                 <Route path="*" component={NotFound} />
             </Router>
         ),

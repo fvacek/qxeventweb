@@ -16,6 +16,11 @@ export function toRpcValue(value: unknown): RpcValue {
     return value.map(item => toRpcValue(item)) as RpcValue[];
   }
 
+  // Before the plain object branch, a Date is an object too.
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+
   // Handle plain objects
   if (typeof value === "object") {
     const obj: Record<string, RpcValue> = {};
@@ -28,12 +33,6 @@ export function toRpcValue(value: unknown): RpcValue {
       obj[k] = toRpcValue(v);
     }
     return obj as RpcValue;
-  }
-
-  // For types not allowed (Date, Function, etc.), you must convert or throw
-  if (value instanceof Date) {
-    // e.g. convert to ISO string, or timestamp
-    return value.toISOString();
   }
 
   // If it's something else (a class instance, function, symbol, etc.), throw or convert

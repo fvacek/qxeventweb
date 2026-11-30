@@ -5,15 +5,10 @@ import {
   JSX,
   onCleanup,
   Accessor,
-  createEffect,
-  createMemo,
-  untrack,
   batch,
 } from "solid-js";
-import { RpcValue, WsClient } from "libshv-js";
+import { WsClient } from "libshv-js";
 import { useAppConfig } from "./AppConfig";
-import { RecChng, RecChngSchema, SqlOperation } from "~/schema/rpc-sql-schema";
-import { parse } from "valibot";
 import { showToast } from "~/components/ui/toast";
 
 type WsClientStatus =
@@ -26,7 +21,6 @@ type WsClientStatus =
 interface WsClientContextValue {
   wsClient: Accessor<WsClient | null>;
   status: Accessor<WsClientStatus>;
-  // recChng: Accessor<RecChng>;
   reconnect: () => void;
   reconnectWithNewUrl: (newUrl: string) => void;
 }
@@ -227,19 +221,6 @@ export function WsClientProvider(props: { children: JSX.Element }) {
       ws.close();
     }
   });
-
-  // createEffect(() => {
-  //   if (status() === "Connected") {
-  //     const client = wsClient()!;
-  //     console.log("Subscribing SQL recchng", appConfig.eventSqlPath());
-  //     client.subscribe("qxeventweb", appConfig.eventSqlPath(), "recchng", (path: string, method: string, param?: RpcValue) => {
-  //       console.log("Received signal:", path, method, param);
-  //       const recchng: RecChng = parse(RecChngSchema, param);
-  //       console.log("recchng:", recchng);
-  //       setRecChng(recchng)
-  //     });
-  //   }
-  // });
 
   return (
     <WsClientContext.Provider

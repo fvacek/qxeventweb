@@ -283,61 +283,6 @@ const columns: TableColumn<User>[] = [
 />
 ```
 
-### Advanced Filtering with External Panel
-
-For more complex filtering needs, use the `AdvancedFilters` component:
-
-```tsx
-import { AdvancedFilters, filterData } from "~/components/ui/advanced-filters"
-
-const filterConfigs = [
-  {
-    key: "name",
-    label: "Product Name",
-    type: "text" as const
-  },
-  {
-    key: "category",
-    label: "Category",
-    type: "select" as const,
-    options: [
-      { value: "electronics", label: "Electronics" },
-      { value: "clothing", label: "Clothing" }
-    ]
-  },
-  {
-    key: "price",
-    label: "Price Range",
-    type: "numberrange" as const,
-    min: 0,
-    max: 1000
-  },
-  {
-    key: "releaseDate",
-    label: "Release Date",
-    type: "daterange" as const
-  }
-]
-
-function AdvancedTableExample() {
-  const [filters, setFilters] = createSignal({})
-  const filteredData = createMemo(() => filterData(rawData(), filters(), filterConfigs))
-
-  return (
-    <div class="space-y-4">
-      <AdvancedFilters
-        filters={filterConfigs}
-        values={filters()}
-        onChange={setFilters}
-        collapsible={true}
-        title="Advanced Filters"
-      />
-      <Table data={filteredData()} columns={columns} />
-    </div>
-  )
-}
-```
-
 ### Custom Cell Rendering
 
 ```tsx
