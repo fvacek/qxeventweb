@@ -33,16 +33,17 @@ const RUNNER_ROW_COLUMNS = `runs.id AS run_id, runs.siid, runs.starttimems,
   qxchanges.data AS qxchange_data, qxchanges.user_id AS qxchange_user_id`;
 
 /** Running runs of a class in the stage, each with its pending late entry if any; see `parseRunnerRows`. */
-export function runsQuery(className: string, stage: number): string {
+export function runsQuery(classId: number, stage: number): string {
   return `SELECT ${RUNNER_ROW_COLUMNS},
       classes.name AS class_name
     FROM runs
     INNER JOIN competitors ON runs.competitorid = competitors.id
-    INNER JOIN classes ON competitors.classid = classes.id AND classes.name = ${sqlQuotedString(className)}
+    INNER JOIN classes ON competitors.classid = classes.id
     LEFT JOIN qxchanges ON runs.id = qxchanges.foreign_id AND qxchanges.foreign_table = 'runs'
       AND qxchanges.data_type = 'LateEntry'
       AND qxchanges.status = 'Pending'
     WHERE runs.stageid = ${sqlInt(stage)}
+      AND competitors.classid = ${sqlInt(classId)}
       AND runs.isRunning = true
     ORDER BY runs.starttimems ASC`;
 }
@@ -69,24 +70,24 @@ export function lateEntriesQuery(stage: number, ownerId: string | undefined, cha
 }
 
 /** Running runs of a class in the stage with their result fields; see `parseResultRows`. */
-export function resultsQuery(className: string, stage: number): string {
+export function resultsQuery(classId: number, stage: number): string {
   return `SELECT runs.id, runs.starttimems, runs.timems, runs.disqualified, runs.mispunch, runs.notcompeting,
       competitors.id as competitor_id, competitors.firstname, competitors.lastname, competitors.registration
     FROM runs
     INNER JOIN competitors ON runs.competitorid = competitors.id
-    INNER JOIN classes ON competitors.classid = classes.id AND classes.name = ${sqlQuotedString(className)}
     WHERE runs.stageid = ${sqlInt(stage)}
+      AND competitors.classid = ${sqlInt(classId)}
       AND runs.isRunning = true`;
 }
 
 /** Running runs of a class in the stage for the Runs tab; see `parseRunRows`. */
-export function classRunsQuery(className: string, stage: number): string {
+export function classRunsQuery(classId: number, stage: number): string {
   return `SELECT runs.id, runs.siid, runs.starttimems, runs.timems, runs.disqualified, runs.mispunch, runs.notcompeting,
       competitors.id AS competitor_id, competitors.firstname, competitors.lastname, competitors.registration
     FROM runs
     INNER JOIN competitors ON runs.competitorid = competitors.id
-    INNER JOIN classes ON competitors.classid = classes.id AND classes.name = ${sqlQuotedString(className)}
     WHERE runs.stageid = ${sqlInt(stage)}
+      AND competitors.classid = ${sqlInt(classId)}
       AND runs.isRunning = true`;
 }
 

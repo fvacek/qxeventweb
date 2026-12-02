@@ -7,8 +7,7 @@ import { createLiveRows, errorMessage } from "~/lib/reactive";
 
 /** Classes of the working stage, the first one is selected whenever they are loaded. */
 export function ClassSelector(props: {
-  className: () => string;
-  setClassName: (name: string) => void;
+  classDef: () => ClassDef | undefined;
   setClassDef: (cd: ClassDef) => void;
   eventId: () => number;
   workingStage: () => number | undefined;
@@ -25,7 +24,6 @@ export function ClassSelector(props: {
     load: ({ eventId, stage }) => api.listClasses(eventId, stage),
     onLoaded: classlist => {
       if (classlist.length === 0) return;
-      props.setClassName(classlist[0].name);
       props.setClassDef(classlist[0]);
     },
     onError: error => showToast({ title: "Load classes error", description: errorMessage(error), variant: "destructive" }),
@@ -33,15 +31,14 @@ export function ClassSelector(props: {
 
   const selectClass = (name: string) => {
     const selectedClass = classes.rows().find(c => c.name === name);
-    props.setClassName(name);
     if (selectedClass) props.setClassDef(selectedClass);
   };
 
   return (
     <div class="w-full">
-      {props.className() && (
+      {props.classDef() && (
         <FlexDropdown
-          value={props.className()}
+          value={props.classDef()?.name ?? ""}
           options={classes.rows().map(c => c.name)}
           onSelect={selectClass}
           variant="default"

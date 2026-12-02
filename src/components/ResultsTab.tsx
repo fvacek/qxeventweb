@@ -32,17 +32,19 @@ export default function ResultsTab(props: {
   const api = useQxEventApi();
   const { status } = useWsClient();
 
-  const [className, setClassName] = createSignal("");
   const [classDef, setClassDef] = createSignal<ClassDef | undefined>(undefined);
+  // Classes are loaded again on stage change or reconnect, the memo avoids reloading the rows when the class stays the same.
+  const classId = createMemo(() => classDef()?.id);
 
   const workingStage = () => props.workingStage();
   const live = createLiveRows({
     args: () => {
       const stage = workingStage();
-      if (status() !== "Connected" || stage === undefined || !className()) return undefined;
-      return { eventId: props.eventId, className: className(), stage };
+      const id = classId();
+      if (status() !== "Connected" || stage === undefined || id === undefined) return undefined;
+      return { eventId: props.eventId, classId: id, stage };
     },
-    load: ({ eventId, className, stage }) => api.listResults(eventId, className, stage),
+    load: ({ eventId, classId, stage }) => api.listResults(eventId, classId, stage),
   });
   const results = live.rows;
   const stageStart = () => {
@@ -141,7 +143,7 @@ export default function ResultsTab(props: {
   const scheduleReload = createDebounced(live.reload, RESULTS_RELOAD_DELAY_MS);
 
   props.onRecchng(recchng => {
-    const { rows, reload } = applyRecChngToResults(results(), recchng, workingStage(), classDef()?.id);
+    const { rows, reload } = applyRecChngToResults(results(), recchng, workingStage(), classId());
     live.setRows(rows);
     if (reload) scheduleReload();
   });
@@ -151,8 +153,7 @@ export default function ResultsTab(props: {
       <div class="w-full max-w-7xl space-y-4">
         <div class="flex items-center justify-between">
           <ClassSelector
-            className={className}
-            setClassName={setClassName}
+            classDef={classDef}
             setClassDef={setClassDef}
             eventId={() => props.eventId}
             workingStage={workingStage}
@@ -160,7 +161,7 @@ export default function ResultsTab(props: {
           <Button
             variant="outline"
             onClick={live.reload}
-            disabled={live.loading() || !className() || status() !== "Connected"}
+            disabled={live.loading() || classId() === undefined || status() !== "Connected"}
           >
             {live.loading() ? "Loading..." : "Refresh"}
           </Button>

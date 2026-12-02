@@ -81,16 +81,16 @@ export function useQxEventApi() {
     listClasses: async (eventId: number, stage: number): Promise<ClassDef[]> =>
       parseClassDefs(await query(eventId, classesQuery(stage))),
 
-    listRuns: async (eventId: number, className: string, stage: number): Promise<RunnerEntryRow[]> =>
-      parseRunnerRows(await query(eventId, runsQuery(className, stage))),
+    listRuns: async (eventId: number, classId: number, stage: number): Promise<RunnerEntryRow[]> =>
+      parseRunnerRows(await query(eventId, runsQuery(classId, stage))),
 
     /** Ranked results, see `rankResults`. */
-    listResults: async (eventId: number, className: string, stage: number): Promise<ResultRow[]> =>
-      rankResults(parseResultRows(await query(eventId, resultsQuery(className, stage)))),
+    listResults: async (eventId: number, classId: number, stage: number): Promise<ResultRow[]> =>
+      rankResults(parseResultRows(await query(eventId, resultsQuery(classId, stage)))),
 
     /** Runs of the Runs tab sorted by start time. */
-    listClassRuns: async (eventId: number, className: string, stage: number): Promise<RunRow[]> =>
-      sortRuns(parseRunRows(await query(eventId, classRunsQuery(className, stage)))),
+    listClassRuns: async (eventId: number, classId: number, stage: number): Promise<RunRow[]> =>
+      sortRuns(parseRunRows(await query(eventId, classRunsQuery(classId, stage)))),
 
     /** @param ownerId when set, only this user's late entries */
     listLateEntries: async (eventId: number, stage: number, ownerId: string | undefined): Promise<RunnerEntryRow[]> =>

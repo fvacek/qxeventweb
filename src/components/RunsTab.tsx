@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createMemo, createSignal } from "solid-js";
 import { useWsClient } from "~/context/WsClient";
 import { useQxEventApi } from "~/api/qxeventApi";
 import { Button } from "~/components/ui/button";
@@ -22,17 +22,19 @@ export default function RunsTab(props: {
   const api = useQxEventApi();
   const { status } = useWsClient();
 
-  const [className, setClassName] = createSignal("");
   const [classDef, setClassDef] = createSignal<ClassDef | undefined>(undefined);
+  // Classes are loaded again on stage change or reconnect, the memo avoids reloading the rows when the class stays the same.
+  const classId = createMemo(() => classDef()?.id);
 
   const workingStage = () => props.workingStage();
   const live = createLiveRows({
     args: () => {
       const stage = workingStage();
-      if (status() !== "Connected" || stage === undefined || !className()) return undefined;
-      return { eventId: props.eventId, className: className(), stage };
+      const id = classId();
+      if (status() !== "Connected" || stage === undefined || id === undefined) return undefined;
+      return { eventId: props.eventId, classId: id, stage };
     },
-    load: ({ eventId, className, stage }) => api.listClassRuns(eventId, className, stage),
+    load: ({ eventId, classId, stage }) => api.listClassRuns(eventId, classId, stage),
   });
   const runs = live.rows;
   const stageStart = () => {
@@ -77,7 +79,7 @@ export default function RunsTab(props: {
   ];
 
   props.onRecchng(recchng => {
-    const { rows, reload } = applyRecChngToRuns(runs(), recchng, workingStage(), classDef()?.id);
+    const { rows, reload } = applyRecChngToRuns(runs(), recchng, workingStage(), classId());
     live.setRows(rows);
     if (reload) live.reload();
   });
@@ -87,8 +89,7 @@ export default function RunsTab(props: {
       <div class="w-full max-w-7xl space-y-4">
         <div class="flex items-center justify-between">
           <ClassSelector
-            className={className}
-            setClassName={setClassName}
+            classDef={classDef}
             setClassDef={setClassDef}
             eventId={() => props.eventId}
             workingStage={workingStage}
@@ -96,7 +97,7 @@ export default function RunsTab(props: {
           <Button
             variant="outline"
             onClick={live.reload}
-            disabled={live.loading() || !className() || status() !== "Connected"}
+            disabled={live.loading() || classId() === undefined || status() !== "Connected"}
           >
             {live.loading() ? "Loading..." : "Refresh"}
           </Button>

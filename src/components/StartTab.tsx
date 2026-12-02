@@ -105,8 +105,9 @@ const StartTab = (props: {
   const api = useQxEventApi();
   const { user } = useAuth();
 
-  const [className, setClassName] = createSignal("");
   const [classDef, setClassDef] = createSignal<ClassDef | undefined>(undefined);
+  // Classes are loaded again on stage change or reconnect, the memo avoids reloading the rows when the class stays the same.
+  const classId = createMemo(() => classDef()?.id);
 
   const eventId = () => props.eventId;
   const currentStage = () => props.currentStage();
@@ -115,10 +116,11 @@ const StartTab = (props: {
   const runs = createLiveRows({
     args: () => {
       const stage = workingStage();
-      if (status() !== "Connected" || stage === undefined || !className()) return undefined;
-      return { eventId: eventId(), className: className(), stage };
+      const id = classId();
+      if (status() !== "Connected" || stage === undefined || id === undefined) return undefined;
+      return { eventId: eventId(), classId: id, stage };
     },
-    load: ({ eventId, className, stage }) => api.listRuns(eventId, className, stage),
+    load: ({ eventId, classId, stage }) => api.listRuns(eventId, classId, stage),
     onError: error => showToast({ title: "Reload table error", description: errorMessage(error), variant: "destructive" }),
   });
   const rows = runs.rows;
@@ -129,7 +131,6 @@ const StartTab = (props: {
     eventRecord: props.eventRecord,
     currentStage,
     workingStage,
-    className,
     classDef,
     classRows: rows,
     onNewLateEntrySaved: props.onNewLateEntrySaved,
@@ -142,8 +143,8 @@ const StartTab = (props: {
 
   props.onRecchng(recchng => {
     runs.setRows(applyRecChngToRuns(rows(), recchng, record => {
-      const classId = num(record?.classid);
-      if (classId !== undefined && classId === classDef()?.id) scheduleReload();
+      const recordClassId = num(record?.classid);
+      if (recordClassId !== undefined && recordClassId === classId()) scheduleReload();
     }));
   });
 
@@ -151,12 +152,12 @@ const StartTab = (props: {
     <div class="flex w-full flex-col items-center justify-center">
       <div class="w-full max-w-7xl space-y-4">
         <div class="flex items-center justify-between">
-          <ClassSelector className={className} setClassName={setClassName} setClassDef={setClassDef} eventId={eventId} workingStage={workingStage} />
+          <ClassSelector classDef={classDef} setClassDef={setClassDef} eventId={eventId} workingStage={workingStage} />
           <div class="flex gap-2 justify-end">
             <Show when={user()?.email}>
-              <Button onClick={lateEntryDialog.openNewEntryDialog} disabled={!className() || status() !== "Connected" || !lateEntryDialog.canEditRunRecords()}>New entry</Button>
+              <Button onClick={lateEntryDialog.openNewEntryDialog} disabled={classId() === undefined || status() !== "Connected" || !lateEntryDialog.canEditRunRecords()}>New entry</Button>
             </Show>
-            <Button variant="outline" onClick={runs.reload} disabled={runs.loading() || !className() || status() !== "Connected"}>
+            <Button variant="outline" onClick={runs.reload} disabled={runs.loading() || classId() === undefined || status() !== "Connected"}>
               {runs.loading() ? "Loading..." : "Refresh"}
             </Button>
           </div>

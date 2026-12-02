@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classesQuery, lateEntriesQuery, registrationQuery, runsQuery, sqlQuotedString } from "./sql";
+import { classRunsQuery, classesQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, sqlQuotedString } from "./sql";
 
 describe("sqlQuotedString", () => {
   it("doubles single quotes", () => {
@@ -9,13 +9,19 @@ describe("sqlQuotedString", () => {
 
 describe("queries", () => {
   it("quote the interpolated strings", () => {
-    expect(runsQuery("H21' OR 1=1 --", 1)).toContain("classes.name = 'H21'' OR 1=1 --'");
     expect(registrationQuery("ABC'1")).toContain("registrations.registration = 'ABC''1'");
   });
 
   it("reject a non-integer stage", () => {
     expect(() => classesQuery(1.5)).toThrow();
-    expect(() => runsQuery("H21", NaN)).toThrow();
+    expect(() => runsQuery(1, NaN)).toThrow();
+  });
+
+  it("filter runs by class id", () => {
+    for (const query of [runsQuery, resultsQuery, classRunsQuery]) {
+      expect(query(7, 1)).toContain("competitors.classid = 7");
+      expect(() => query(NaN, 1)).toThrow();
+    }
   });
 
   it("filter late entries by owner only when one is given", () => {

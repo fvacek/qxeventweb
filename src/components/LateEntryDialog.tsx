@@ -62,7 +62,6 @@ export function createLateEntryDialogController(args: {
   eventRecord: () => EventRecord | undefined;
   currentStage: () => number | undefined;
   workingStage: () => number | undefined;
-  className?: () => string;
   /** Class and its rows, needed to offer free start times and to create new entries. */
   classDef?: () => ClassDef | undefined;
   classRows?: () => RunnerEntryRow[];
@@ -83,11 +82,11 @@ export function createLateEntryDialogController(args: {
 
   const openEditDialog = (row: RunnerEntryRow) => setDraft({ ...row, edit: row.change?.lateEntry });
 
-  const openNewEntryDialog = () => setDraft({ class_name: args.className?.() ?? "" });
+  const openNewEntryDialog = () => setDraft({ class_name: args.classDef?.()?.name ?? "" });
 
   const closeDialog = () => setDraft(undefined);
 
-  const formClassName = (): string => args.className?.() || draft()?.class_name || "";
+  const formClassName = (): string => args.classDef?.()?.name || draft()?.class_name || "";
 
   const stageStart = () => {
     const stage = args.workingStage();
