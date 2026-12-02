@@ -8,20 +8,13 @@ import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import type { ClassDef } from "~/lib/classDef";
 import { createDebounced, createLiveRows } from "~/lib/reactive";
 import { formatStartTime, fullName } from "~/lib/runnerEntry";
-import { applyRecChngToResults, isFinished, isOnCourse, resultStatus, type ResultRow } from "~/lib/results";
+import { applyRecChngToResults, formatResultTime, isFinished, isOnCourse, resultStatus, type ResultRow } from "~/lib/results";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 import type { Listen } from "~/lib/emitter";
 
 // A new competitor's runs arrive as separate inserts followed by updates, so the reload waits for them.
 const RESULTS_RELOAD_DELAY_MS = 1000;
-
-function formatResultTime(timems: number): string {
-  const totalSeconds = Math.floor(timems / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-}
 
 export default function ResultsTab(props: {
   eventId: number;

@@ -54,6 +54,14 @@ export function isFinished(row: ResultRow): boolean {
   return row.timems > 0;
 }
 
+/** Formats a run time as `m:ss`. */
+export function formatResultTime(timems: number): string {
+  const totalSeconds = Math.floor(timems / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+}
+
 export type ResultStatus = "OK" | "MP" | "NC" | "DIS";
 
 /** Status of the run, undefined while the runner is on course. */

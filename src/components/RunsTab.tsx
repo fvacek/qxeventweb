@@ -8,6 +8,7 @@ import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import type { ClassDef } from "~/lib/classDef";
 import { createLiveRows } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
+import { formatResultTime, isFinished } from "~/lib/results";
 import { applyRecChngToRuns, type RunRow } from "~/lib/runs";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { RecChng } from "~/schema/rpc-sql-schema";
@@ -42,6 +43,8 @@ export default function RunsTab(props: {
     return stage === undefined ? undefined : props.eventConfig().stages[stage - 1]?.stageStart;
   };
 
+  const runTime = (row: RunRow) => isFinished(row) ? row.timems : undefined;
+
   const columns: TableColumn<RunRow>[] = [
     {
       key: "starttimems",
@@ -67,6 +70,21 @@ export default function RunsTab(props: {
       cell: (row) => row.siid || "",
       sortFn: (a, b) => compareOptional(a.siid, b.siid),
       width: "100px",
+    },
+    {
+      key: "finishtimems",
+      header: "Finish",
+      cell: (row) => formatStartTime(row.finishtimems, stageStart()),
+      sortFn: (a, b) => compareOptional(a.finishtimems, b.finishtimems),
+      width: "100px",
+    },
+    {
+      key: "timems",
+      header: "Time",
+      cell: (row) => isFinished(row) ? formatResultTime(row.timems) : "",
+      sortFn: (a, b) => compareOptional(runTime(a), runTime(b)),
+      align: "right",
+      width: "80px",
     },
     {
       key: "status",

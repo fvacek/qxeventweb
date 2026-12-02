@@ -5,8 +5,8 @@ import { applyRecChngToClassRuns, optionalNumber, parseRunFields, type ClassRuns
 import { compareOptional } from "~/lib/runnerEntry";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 
-/** Row of the Runs tab; the run time is there only to derive the status. */
-export type RunRow = Omit<ResultRow, "order"> & { siid?: number };
+/** Row of the Runs tab; like the start time, the finish time is relative to the stage start. */
+export type RunRow = Omit<ResultRow, "order"> & { siid?: number; finishtimems?: number };
 
 /** Parses the result of `classRunsQuery`. */
 export function parseRunRows(result: RpcValue): RunRow[] {
@@ -14,6 +14,7 @@ export function parseRunRows(result: RpcValue): RunRow[] {
   return Array.from({ length: table.rowCount() }, (_, i) => ({
     ...parseRunFields(table, i),
     siid: optionalNumber(table.get(i, "siid")),
+    finishtimems: optionalNumber(table.get(i, "finishtimems")),
   }));
 }
 
@@ -22,8 +23,12 @@ export function sortRuns(rows: RunRow[]): RunRow[] {
   return [...rows].sort((a, b) => compareOptional(a.starttimems, b.starttimems) || a.id - b.id);
 }
 
-function patchSiid(row: RunRow, record: RecChngRecord): RunRow {
-  return record && "siid" in record ? { ...row, siid: num(record.siid) } : row;
+function patchRunRow(row: RunRow, record: RecChngRecord): RunRow {
+  if (!record) return row;
+  const patched = { ...row };
+  if ("siid" in record) patched.siid = num(record.siid);
+  if ("finishtimems" in record) patched.finishtimems = num(record.finishtimems);
+  return patched;
 }
 
 /** Applies a record change to the class runs, keeping them sorted by start time. */
@@ -33,5 +38,5 @@ export function applyRecChngToRuns(
   stageId: number | undefined,
   classId: number | undefined,
 ): ClassRunsChange<RunRow> {
-  return applyRecChngToClassRuns(rows, recchng, stageId, classId, { arrange: sortRuns, patchRun: patchSiid });
+  return applyRecChngToClassRuns(rows, recchng, stageId, classId, { arrange: sortRuns, patchRun: patchRunRow });
 }

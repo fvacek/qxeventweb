@@ -82,7 +82,7 @@ export function resultsQuery(classId: number, stage: number): string {
 
 /** Running runs of a class in the stage for the Runs tab; see `parseRunRows`. */
 export function classRunsQuery(classId: number, stage: number): string {
-  return `SELECT runs.id, runs.siid, runs.starttimems, runs.timems, runs.disqualified, runs.mispunch, runs.notcompeting,
+  return `SELECT runs.id, runs.siid, runs.starttimems, runs.finishtimems, runs.timems, runs.disqualified, runs.mispunch, runs.notcompeting,
       competitors.id AS competitor_id, competitors.firstname, competitors.lastname, competitors.registration
     FROM runs
     INNER JOIN competitors ON runs.competitorid = competitors.id

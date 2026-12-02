@@ -26,6 +26,12 @@ describe("applyRecChngToRuns", () => {
     expect(apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { siId: null } }).rows[1].siid).toBeUndefined();
   });
 
+  it("patches the finish time", () => {
+    const { rows: result } = apply({ table: "runs", id: 3, op: SqlOperation.Update, record: { finishTimeMs: 43000, timeMs: 40000 } });
+    expect(result[2]).toMatchObject({ finishtimems: 43000, timems: 40000 });
+    expect(applyRecChngToRuns(result, { table: "runs", id: 3, op: SqlOperation.Update, record: { finishTimeMs: null } }, 1, 7).rows[2].finishtimems).toBeUndefined();
+  });
+
   it("removes a run that is not running anymore and reloads for a new one", () => {
     expect(ids(apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { isRunning: false } }).rows)).toEqual([1, 3, 4]);
     expect(apply({ table: "runs", id: 9, op: SqlOperation.Update, record: { isRunning: true } }).reload).toBe(true);
