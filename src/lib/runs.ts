@@ -6,7 +6,7 @@ import { compareOptional } from "~/lib/runnerEntry";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 
 /** Row of the Runs tab; like the start time, the finish time is relative to the stage start. */
-export type RunRow = Omit<ResultRow, "order"> & { siid?: number; finishtimems?: number };
+export type RunRow = Omit<ResultRow, "order"> & { siid?: number; finishtimems?: number; penaltytimems?: number };
 
 /** Parses the result of `classRunsQuery`. */
 export function parseRunRows(result: RpcValue): RunRow[] {
@@ -15,6 +15,7 @@ export function parseRunRows(result: RpcValue): RunRow[] {
     ...parseRunFields(table, i),
     siid: optionalNumber(table.get(i, "siid")),
     finishtimems: optionalNumber(table.get(i, "finishtimems")),
+    penaltytimems: optionalNumber(table.get(i, "penaltytimems")),
   }));
 }
 
@@ -28,6 +29,7 @@ function patchRunRow(row: RunRow, record: RecChngRecord): RunRow {
   const patched = { ...row };
   if ("siid" in record) patched.siid = num(record.siid);
   if ("finishtimems" in record) patched.finishtimems = num(record.finishtimems);
+  if ("penaltytimems" in record) patched.penaltytimems = num(record.penaltytimems);
   return patched;
 }
 

@@ -106,7 +106,7 @@ const OpenedEvent = (props: EventProps) => {
             </TabsContent>
 
             <TabsContent value="runs" class="space-y-4">
-              <RunsTab eventId={eventId()} eventConfig={() => eventConfig} workingStage={workingStage} onRecchng={onRecchng} />
+              <RunsTab eventId={eventId()} eventConfig={() => eventConfig} eventRecord={eventRecord} workingStage={workingStage} onRecchng={onRecchng} />
             </TabsContent>
           </Tabs>
         </div>

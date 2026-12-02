@@ -1,9 +1,10 @@
-import { createMemo, createSignal } from "solid-js";
+import { createEffect, createMemo, createSignal } from "solid-js";
 import { useWsClient } from "~/context/WsClient";
 import { useQxEventApi } from "~/api/qxeventApi";
 import { Button } from "~/components/ui/button";
 import { Table, type TableColumn } from "~/components/ui/table";
 import { ClassSelector } from "~/components/ClassSelector";
+import RunDetailDialog from "~/components/RunDetailDialog";
 import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import type { ClassDef } from "~/lib/classDef";
 import { createLiveRows } from "~/lib/reactive";
@@ -11,12 +12,14 @@ import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { formatResultTime, isFinished, runStatus } from "~/lib/results";
 import { applyRecChngToRuns, type RunRow } from "~/lib/runs";
 import type { EventConfig } from "~/lib/eventConfig";
+import type { EventRecord } from "~/schema/event-record-schema";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 import type { Listen } from "~/lib/emitter";
 
 export default function RunsTab(props: {
   eventId: number;
   eventConfig: () => EventConfig;
+  eventRecord: () => EventRecord | undefined;
   workingStage: () => number | undefined;
   onRecchng: Listen<RecChng>;
 }) {
@@ -38,6 +41,18 @@ export default function RunsTab(props: {
     load: ({ eventId, classId, stage }) => api.listClassRuns(eventId, classId, stage),
   });
   const runs = live.rows;
+
+  // Only the ID is kept, so the open dialog follows the live changes of its run.
+  const [detailRunId, setDetailRunId] = createSignal<number | undefined>(undefined);
+  const detailRun = createMemo(() => {
+    const id = detailRunId();
+    return id === undefined ? undefined : runs().find(r => r.id === id);
+  });
+  // Forget a run that is gone, the dialog would open again if the run came back.
+  createEffect(() => {
+    if (detailRun() === undefined) setDetailRunId(undefined);
+  });
+
   const stageStart = () => {
     const stage = workingStage();
     return stage === undefined ? undefined : props.eventConfig().stages[stage - 1]?.stageStart;
@@ -136,8 +151,19 @@ export default function RunsTab(props: {
             variant="striped"
             sortable={true}
             globalFilter={true}
+            onRowClick={(row: RunRow) => setDetailRunId(row.id)}
           />
         </div>
+
+        {/* A change made in a replica would not get to the master DB in QuickEvent. */}
+        <RunDetailDialog
+          eventId={props.eventId}
+          canEdit={props.eventRecord()?.db_mode === "Master"}
+          row={detailRun()}
+          className={classDef()?.name}
+          stageStart={stageStart()}
+          onClose={() => setDetailRunId(undefined)}
+        />
       </div>
     </div>
   );
