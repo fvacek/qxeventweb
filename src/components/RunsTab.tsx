@@ -8,7 +8,7 @@ import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import type { ClassDef } from "~/lib/classDef";
 import { createLiveRows } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
-import { formatResultTime, isFinished } from "~/lib/results";
+import { formatResultTime, isFinished, runStatus } from "~/lib/results";
 import { applyRecChngToRuns, type RunRow } from "~/lib/runs";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { RecChng } from "~/schema/rpc-sql-schema";
@@ -89,10 +89,10 @@ export default function RunsTab(props: {
     {
       key: "status",
       header: "Status",
-      cell: (row) => <ResultStatusBadge row={row} />,
-      sortable: false,
+      cell: (row) => <ResultStatusBadge status={runStatus(row)} />,
+      sortFn: (a, b) => compareOptional(runStatus(a), runStatus(b)),
       align: "center",
-      width: "64px",
+      width: "100px",
     },
   ];
 

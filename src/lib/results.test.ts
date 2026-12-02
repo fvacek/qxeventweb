@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { SqlOperation } from "~/schema/rpc-sql-schema";
-import { applyRecChngToResults, rankResults, resultStatus, type ResultRow } from "./results";
+import { applyRecChngToResults, rankResults, resultStatus, runStatus, type ResultRow } from "./results";
 
-const row = (id: number, timems: number, starttimems: number, disqualified = false): ResultRow =>
-  ({ id, timems, starttimems, disqualified, competitor_id: id + 100 });
+const row = (id: number, timems: number, starttimems: number, disqualifiedbyorganizer = false): ResultRow =>
+  ({ id, timems, starttimems, disqualifiedbyorganizer, competitor_id: id + 100 });
 // 1, 2 finished; 3 disqualified; 4, 5 on course
 const rows = () => rankResults([row(5, 0, 1000), row(4, 0, 2000), row(3, 50000, 0, true), row(2, 70000, 0), row(1, 60000, 0)]);
 const ids = (rs: ResultRow[]) => rs.map(r => r.id);
@@ -30,7 +30,7 @@ describe("applyRecChngToResults", () => {
   });
 
   it("moves disqualified run to the end", () => {
-    const { rows: result } = apply({ table: "runs", id: 1, op: SqlOperation.Update, record: { disqualified: true } });
+    const { rows: result } = apply({ table: "runs", id: 1, op: SqlOperation.Update, record: { disqualifiedByOrganizer: true } });
     expect(ids(result)).toEqual([2, 5, 4, 3, 1]);
   });
 
@@ -74,9 +74,19 @@ describe("resultStatus", () => {
   it("derives status from run flags", () => {
     expect(resultStatus(row(1, 60000, 0))).toBe("OK");
     expect(resultStatus(row(1, 0, 0))).toBeUndefined();
-    expect(resultStatus({ ...row(1, 60000, 0, true), mispunch: true })).toBe("MP");
+    expect(resultStatus({ ...row(1, 60000, 0), mispunch: true, notcompeting: true })).toBe("MP");
     expect(resultStatus(row(1, 60000, 0, true))).toBe("DIS");
     expect(resultStatus({ ...row(1, 60000, 0), notcompeting: true })).toBe("NC");
+    expect(resultStatus({ ...row(1, 0, 0), notstart: true })).toBe("DNS");
+    expect(resultStatus({ ...row(1, 0, 0), notfinish: true })).toBe("DNF");
+    expect(resultStatus({ ...row(1, 60000, 0), badcheck: true })).toBe("BC");
+    expect(resultStatus({ ...row(1, 60000, 0), overtime: true })).toBe("OT");
+  });
+
+  it("keeps a not competing runner on course until the finish", () => {
+    const running = { ...row(1, 0, 0), notcompeting: true };
+    expect(resultStatus(running)).toBeUndefined();
+    expect(runStatus(running)).toBe("NC");
   });
 
   it("does not rank mispunched or not competing runners", () => {

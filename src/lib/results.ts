@@ -4,19 +4,33 @@ import { normalizedRecChngRecord, num, str, type RecChngRecord } from "~/lib/rec
 import { compareOptional } from "~/lib/runnerEntry";
 import { type RecChng, SqlOperation } from "~/schema/rpc-sql-schema";
 
+/**
+ * Flags of a run with the status they stand for, the first one set wins (same order as in QuickEvent).
+ * The `disqualified` column is not used, it is generated from all the flags and so it is missing in record changes.
+ */
+const FLAG_STATUS = {
+  disqualifiedbyorganizer: "DIS",
+  mispunch: "MP",
+  badcheck: "BC",
+  notstart: "DNS",
+  notfinish: "DNF",
+  overtime: "OT",
+  notcompeting: "NC",
+} as const;
+
+export type RunFlag = keyof typeof FLAG_STATUS;
+export const RUN_FLAGS = Object.keys(FLAG_STATUS) as RunFlag[];
+
 export type ResultRow = {
   id: number;
   order?: number;
   starttimems?: number;
   timems: number;
-  disqualified: boolean;
-  mispunch?: boolean;
-  notcompeting?: boolean;
   competitor_id: number;
   firstname?: string;
   lastname?: string;
   registration?: string;
-};
+} & Partial<Record<RunFlag, boolean>>;
 
 export function toBoolean(value: unknown): boolean {
   return value === true || value === 1 || value === "1" || value === "true";
@@ -34,9 +48,7 @@ export function parseRunFields(table: SqlTable, i: number): Omit<ResultRow, "ord
     id: Number(table.get(i, "id")),
     starttimems: optionalNumber(table.get(i, "starttimems")),
     timems: Number(table.get(i, "timems") ?? 0),
-    disqualified: toBoolean(table.get(i, "disqualified")),
-    mispunch: toBoolean(table.get(i, "mispunch")),
-    notcompeting: toBoolean(table.get(i, "notcompeting")),
+    ...Object.fromEntries(RUN_FLAGS.map(flag => [flag, toBoolean(table.get(i, flag))])),
     competitor_id: Number(table.get(i, "competitor_id")),
     firstname: table.get(i, "firstname")?.toString(),
     lastname: table.get(i, "lastname")?.toString(),
@@ -62,21 +74,26 @@ export function formatResultTime(timems: number): string {
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
-export type ResultStatus = "OK" | "MP" | "NC" | "DIS";
+export type ResultStatus = "OK" | typeof FLAG_STATUS[RunFlag];
 
-/** Status of the run, undefined while the runner is on course. */
+/** Status of the run according to its flags, undefined when no flag is set and the runner has not finished. */
+export function runStatus(row: ResultRow): ResultStatus | undefined {
+  const flag = RUN_FLAGS.find(f => row[f]);
+  if (flag) return FLAG_STATUS[flag];
+  return isFinished(row) ? "OK" : undefined;
+}
+
+/** Like `runStatus`, but undefined also for a not competing runner who is still on course. */
 export function resultStatus(row: ResultRow): ResultStatus | undefined {
-  if (row.mispunch) return "MP";
-  if (row.disqualified) return "DIS";
-  if (!isFinished(row)) return undefined;
-  return row.notcompeting ? "NC" : "OK";
+  const status = runStatus(row);
+  return status === "NC" && !isFinished(row) ? undefined : status;
 }
 
 export function isOnCourse(row: ResultRow): boolean {
   return resultStatus(row) === undefined;
 }
 
-/** Ranked runners first, then runners still on course, then the not ranked ones (MP, NC, DIS). */
+/** Ranked runners first, then runners still on course, then the not ranked ones (MP, NC, DIS, ...). */
 function resultGroup(row: ResultRow): number {
   const status = resultStatus(row);
   if (status === "OK") return 0;
@@ -91,7 +108,7 @@ function compareResults(a: ResultRow, b: ResultRow): number {
 }
 
 /**
- * Sorts finished runners by run time, then the not finished ones by start time, then the not ranked ones (MP, NC, DIS),
+ * Sorts finished runners by run time, then the not finished ones by start time, then the not ranked ones (MP, NC, DIS, ...),
  * and numbers the runners with status OK.
  */
 export function rankResults(rows: ResultRow[]): ResultRow[] {
@@ -109,9 +126,9 @@ function patchRun<T extends ResultRow>(row: T, record: RecChngRecord, stageId: n
   const patched = { ...row };
   if ("timems" in record) patched.timems = num(record.timems) ?? 0;
   if ("starttimems" in record) patched.starttimems = num(record.starttimems);
-  if ("disqualified" in record) patched.disqualified = toBoolean(record.disqualified);
-  if ("mispunch" in record) patched.mispunch = toBoolean(record.mispunch);
-  if ("notcompeting" in record) patched.notcompeting = toBoolean(record.notcompeting);
+  for (const flag of RUN_FLAGS) {
+    if (flag in record) patched[flag] = toBoolean(record[flag]);
+  }
   return patched;
 }
 

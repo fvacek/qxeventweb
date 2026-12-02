@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { SqlOperation, type RecChng } from "~/schema/rpc-sql-schema";
+import { runStatus } from "./results";
 import { applyRecChngToRuns, sortRuns, type RunRow } from "./runs";
 
 const row = (id: number, starttimems: number | undefined, timems = 0): RunRow =>
-  ({ id, siid: id * 1000, starttimems, timems, disqualified: false, competitor_id: id + 100 });
+  ({ id, siid: id * 1000, starttimems, timems, competitor_id: id + 100 });
 const rows = () => sortRuns([row(4, undefined), row(3, 3000), row(2, 2000, 50000), row(1, 1000, 60000)]);
 const ids = (rs: RunRow[]) => rs.map(r => r.id);
 const apply = (recchng: RecChng) => applyRecChngToRuns(rows(), recchng, 1, 7);
@@ -30,6 +31,13 @@ describe("applyRecChngToRuns", () => {
     const { rows: result } = apply({ table: "runs", id: 3, op: SqlOperation.Update, record: { finishTimeMs: 43000, timeMs: 40000 } });
     expect(result[2]).toMatchObject({ finishtimems: 43000, timems: 40000 });
     expect(applyRecChngToRuns(result, { table: "runs", id: 3, op: SqlOperation.Update, record: { finishTimeMs: null } }, 1, 7).rows[2].finishtimems).toBeUndefined();
+  });
+
+  it("patches the run flags", () => {
+    const { rows: result } = apply({ table: "runs", id: 3, op: SqlOperation.Update, record: { notStart: true } });
+    expect(runStatus(result[2])).toBe("DNS");
+    const { rows: cleared } = applyRecChngToRuns(result, { table: "runs", id: 3, op: SqlOperation.Update, record: { notStart: false } }, 1, 7);
+    expect(runStatus(cleared[2])).toBeUndefined();
   });
 
   it("removes a run that is not running anymore and reloads for a new one", () => {

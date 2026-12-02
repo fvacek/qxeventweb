@@ -2,6 +2,7 @@
  * SQL queries of the event DB (QuickEvent's schema), the only place the web client
  * depends on its table and column names.
  */
+import { RUN_FLAGS } from "~/lib/results";
 
 export function sqlQuotedString(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
@@ -69,9 +70,11 @@ export function lateEntriesQuery(stage: number, ownerId: string | undefined, cha
     ORDER BY qxchanges.id DESC`;
 }
 
+const RUN_FLAG_COLUMNS = RUN_FLAGS.map(flag => `runs.${flag}`).join(", ");
+
 /** Running runs of a class in the stage with their result fields; see `parseResultRows`. */
 export function resultsQuery(classId: number, stage: number): string {
-  return `SELECT runs.id, runs.starttimems, runs.timems, runs.disqualified, runs.mispunch, runs.notcompeting,
+  return `SELECT runs.id, runs.starttimems, runs.timems, ${RUN_FLAG_COLUMNS},
       competitors.id as competitor_id, competitors.firstname, competitors.lastname, competitors.registration
     FROM runs
     INNER JOIN competitors ON runs.competitorid = competitors.id
@@ -82,7 +85,7 @@ export function resultsQuery(classId: number, stage: number): string {
 
 /** Running runs of a class in the stage for the Runs tab; see `parseRunRows`. */
 export function classRunsQuery(classId: number, stage: number): string {
-  return `SELECT runs.id, runs.siid, runs.starttimems, runs.finishtimems, runs.timems, runs.disqualified, runs.mispunch, runs.notcompeting,
+  return `SELECT runs.id, runs.siid, runs.starttimems, runs.finishtimems, runs.timems, ${RUN_FLAG_COLUMNS},
       competitors.id AS competitor_id, competitors.firstname, competitors.lastname, competitors.registration
     FROM runs
     INNER JOIN competitors ON runs.competitorid = competitors.id

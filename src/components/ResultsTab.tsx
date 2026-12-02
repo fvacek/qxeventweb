@@ -126,7 +126,7 @@ export default function ResultsTab(props: {
     {
       key: "status",
       header: "Status",
-      cell: (row) => <ResultStatusBadge row={row} />,
+      cell: (row) => <ResultStatusBadge status={resultStatus(row)} />,
       sortable: false,
       align: "center",
       width: "64px",
