@@ -1,0 +1,147 @@
+import { makeMap } from "libshv-js";
+import { formatStartTime } from "~/lib/runnerEntry";
+import { formatResultTime, isFinished, RUN_FLAGS, type RunFlag } from "~/lib/results";
+import type { RunRow } from "~/lib/runs";
+
+const COMPETITOR_FIELDS = ["lastname", "firstname", "registration"] as const;
+export type RunTextField = typeof COMPETITOR_FIELDS[number] | "siid" | "starttimems" | "finishtimems" | "timems";
+
+/** Values edited in the run dialog, a field not edited yet is missing. */
+export type RunEdit = {
+  text: Partial<Record<RunTextField, string>>;
+  flags: Partial<Record<RunFlag, boolean>>;
+};
+
+/** Changed columns only; a present key with undefined clears the value, undefined is the null of SHV RPC. */
+export type RunChange = {
+  run: Partial<Record<"siid" | "starttimems" | "finishtimems" | "timems", number | undefined> & Record<RunFlag, boolean>>;
+  competitor: Partial<Record<typeof COMPETITOR_FIELDS[number], string | undefined>>;
+};
+
+export type RunEditResult = {
+  /** The row as it will be after the save. */
+  row: RunRow;
+  change: RunChange;
+  errors: Partial<Record<RunTextField, string>>;
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Parses a time of day `h:mm[:ss[.zzz]]` to msec since the stage start, undefined when it is not valid.
+ * A time more than 12 hours before the stage start belongs to the next day (a night stage).
+ */
+export function parseTimeOfDay(text: string, stageStart: Date): number | undefined {
+  const match = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(text.trim());
+  if (!match) return undefined;
+  const [hours, minutes, seconds] = [match[1], match[2], match[3] ?? "0"].map(Number);
+  if (hours > 23 || minutes > 59 || seconds > 59) return undefined;
+  const date = new Date(stageStart);
+  date.setHours(hours, minutes, seconds, Number((match[4] ?? "").padEnd(3, "0")));
+  if (stageStart.getTime() - date.getTime() > DAY_MS / 2) date.setDate(date.getDate() + 1);
+  return date.getTime() - stageStart.getTime();
+}
+
+/** Parses a run time `m:ss[.zzz]` to msec, undefined when it is not valid. */
+export function parseResultTime(text: string): number | undefined {
+  const match = /^(\d{1,4}):([0-5]\d)(?:\.(\d{1,3}))?$/.exec(text.trim());
+  if (!match) return undefined;
+  return (Number(match[1]) * 60 + Number(match[2])) * 1000 + Number((match[3] ?? "").padEnd(3, "0"));
+}
+
+/** Text of the row's value as shown in the dialog. */
+export function runFieldText(row: RunRow, field: RunTextField, stageStart: Date | undefined): string {
+  switch (field) {
+    case "siid": return row.siid ? row.siid.toString() : "";
+    case "starttimems":
+    case "finishtimems": return formatStartTime(row[field], stageStart);
+    case "timems": return isFinished(row) ? formatResultTime(row.timems) : "";
+    default: return row[field] ?? "";
+  }
+}
+
+/** Run time as QuickEvent computes it, except that it doesn't use the start / finish gate times. */
+function computedTime(row: RunRow): number | undefined {
+  if (row.starttimems === undefined || !row.finishtimems) return undefined;
+  return row.finishtimems - row.starttimems + (row.penaltytimems ?? 0);
+}
+
+/**
+ * Applies the edit to the row. Times are shown without milliseconds, so a field counts as changed only when its text
+ * differs from the shown one. The run time follows a changed start or finish time unless it is edited itself.
+ */
+export function applyRunEdit(row: RunRow, edit: RunEdit, stageStart: Date | undefined): RunEditResult {
+  const edited: RunRow = { ...row };
+  const change: RunChange = { run: {}, competitor: {} };
+  const errors: RunEditResult["errors"] = {};
+
+  /** The new text of a changed field. */
+  const changedText = (field: RunTextField): string | undefined => {
+    const text = edit.text[field]?.trim();
+    return text === runFieldText(row, field, stageStart).trim() ? undefined : text;
+  };
+
+  for (const field of COMPETITOR_FIELDS) {
+    const text = changedText(field);
+    if (text === undefined) continue;
+    edited[field] = text || undefined;
+    change.competitor[field] = text || undefined;
+  }
+
+  const siid = changedText("siid");
+  if (siid !== undefined) {
+    if (/^\d{0,9}$/.test(siid)) {
+      edited.siid = siid ? Number(siid) : undefined;
+      change.run.siid = edited.siid;
+    } else {
+      errors.siid = "Enter a number";
+    }
+  }
+
+  for (const field of ["starttimems", "finishtimems"] as const) {
+    const text = changedText(field);
+    if (text === undefined) continue;
+    const msec = text && stageStart ? parseTimeOfDay(text, stageStart) : undefined;
+    if (text && msec === undefined) {
+      errors[field] = "Enter time as hh:mm:ss";
+      continue;
+    }
+    edited[field] = msec;
+    change.run[field] = msec;
+  }
+
+  if (edit.text.timems !== undefined) {
+    const text = changedText("timems");
+    if (text !== undefined) {
+      const msec = text ? parseResultTime(text) : undefined;
+      if (text && msec === undefined) {
+        errors.timems = "Enter time as m:ss";
+      } else {
+        edited.timems = msec ?? 0;
+        change.run.timems = msec;
+      }
+    }
+  } else if ("starttimems" in change.run || "finishtimems" in change.run) {
+    const msec = computedTime(edited);
+    if (msec !== undefined && msec <= 0) {
+      errors.finishtimems ??= "Finish has to be after start";
+    } else if ((msec ?? 0) !== row.timems) {
+      edited.timems = msec ?? 0;
+      change.run.timems = msec;
+    }
+  }
+
+  for (const flag of RUN_FLAGS) {
+    const value = edit.flags[flag];
+    if (value === undefined || value === (row[flag] ?? false)) continue;
+    edited[flag] = value;
+    change.run[flag] = value;
+  }
+
+  return { row: edited, change, errors };
+}
+
+/** Params of qxeventd's `updateRun`. */
+export function runChangeRpcParams(runId: number, change: RunChange) {
+  return makeMap({ run_id: runId, run: makeMap(change.run), competitor: makeMap(change.competitor) });
+}

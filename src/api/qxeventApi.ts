@@ -5,11 +5,11 @@ import { useAppConfig } from "~/context/AppConfig";
 import { useWsClient } from "~/context/WsClient";
 import { callRpcMethod } from "~/lib/rpc";
 import { createSqlTable, type TableCell } from "~/lib/SqlTable";
-import { isRecordEmpty, makeMapRecursive, rpcMapToObject } from "~/lib/utils";
+import { makeMapRecursive, rpcMapToObject } from "~/lib/utils";
 import { parseEventConfig, type EventConfig } from "~/lib/eventConfig";
 import { parseClassDefs, type ClassDef } from "~/lib/classDef";
 import { parseResultRows, rankResults, type ResultRow } from "~/lib/results";
-import type { RunChange } from "~/lib/runEdit";
+import { runChangeRpcParams, type RunChange } from "~/lib/runEdit";
 import { parseRunRows, sortRuns, type RunRow } from "~/lib/runs";
 import { lateEntryRpcParams, parseRunnerEntryRows, parseRunnerRows, type LateEntry, type RunnerEntryRow } from "~/lib/runnerEntry";
 import {
@@ -38,11 +38,6 @@ export function useQxEventApi() {
   const call = (path: string, method: string, params?: RpcValue) => callRpcMethod(wsClient(), path, method, params);
   const callEventCtl = (method: string, params?: RpcValue) => call(config.eventCtlApiPath(), method, params);
   const query = (eventId: number, sql: string) => call(config.eventSqlApiPath(eventId), "query", [sql]);
-  /** Updates the given columns of an event DB record, the server announces the change by recchng. */
-  const updateRecord = async (eventId: number, table: string, id: number, record: Record<string, RpcValue>) => {
-    const updated = await call(config.eventSqlApiPath(eventId), "update", makeMapRecursive({ table, id, record: makeMapRecursive(record) }));
-    if (updated !== true) throw new Error(`Record ${id} not found in ${table}`);
-  };
   const eventIdParam = (eventId: number) => makeMapRecursive(parse(EventIdParamSchema, { event_id: eventId }));
 
   return {
@@ -98,10 +93,9 @@ export function useQxEventApi() {
     listClassRuns: async (eventId: number, classId: number, stage: number): Promise<RunRow[]> =>
       sortRuns(parseRunRows(await query(eventId, classRunsQuery(classId, stage)))),
 
-    /** Saves the changed run and competitor columns, for organizers only. */
-    updateRun: async (eventId: number, runId: number, competitorId: number, change: RunChange): Promise<void> => {
-      if (!isRecordEmpty(change.competitor)) await updateRecord(eventId, "competitors", competitorId, change.competitor);
-      if (!isRecordEmpty(change.run)) await updateRecord(eventId, "runs", runId, change.run);
+    /** Saves the changed run and competitor columns together, for organizers only and in Master DB mode only. */
+    updateRun: async (eventId: number, runId: number, change: RunChange): Promise<void> => {
+      await call(config.eventApiPath(eventId), "updateRun", runChangeRpcParams(runId, change));
     },
 
     /** @param ownerId when set, only this user's late entries */
