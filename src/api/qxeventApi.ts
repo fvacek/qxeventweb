@@ -9,6 +9,7 @@ import { makeMapRecursive, rpcMapToObject } from "~/lib/utils";
 import { parseEventConfig, type EventConfig } from "~/lib/eventConfig";
 import { parseClassDefs, type ClassDef } from "~/lib/classDef";
 import { parseResultRows, rankResults, type ResultRow } from "~/lib/results";
+import { parseRunRows, sortRuns, type RunRow } from "~/lib/runs";
 import { lateEntryRpcParams, parseRunnerEntryRows, parseRunnerRows, type LateEntry, type RunnerEntryRow } from "~/lib/runnerEntry";
 import {
   ApiTokenParamSchema,
@@ -22,7 +23,7 @@ import {
   type EventRecord,
   type EventTableRecord,
 } from "~/schema/event-record-schema";
-import { CONFIG_QUERY, classesQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery } from "./sql";
+import { CONFIG_QUERY, classRunsQuery, classesQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery } from "./sql";
 
 /**
  * Typed qxeventd API over the current broker connection: each method makes the RPC call
@@ -86,6 +87,10 @@ export function useQxEventApi() {
     /** Ranked results, see `rankResults`. */
     listResults: async (eventId: number, className: string, stage: number): Promise<ResultRow[]> =>
       rankResults(parseResultRows(await query(eventId, resultsQuery(className, stage)))),
+
+    /** Runs of the Runs tab sorted by start time. */
+    listClassRuns: async (eventId: number, className: string, stage: number): Promise<RunRow[]> =>
+      sortRuns(parseRunRows(await query(eventId, classRunsQuery(className, stage)))),
 
     /** @param ownerId when set, only this user's late entries */
     listLateEntries: async (eventId: number, stage: number, ownerId: string | undefined): Promise<RunnerEntryRow[]> =>

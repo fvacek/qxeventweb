@@ -1,5 +1,5 @@
 import type { RpcValue } from "libshv-js";
-import { createSqlTable } from "~/lib/SqlTable";
+import { createSqlTable, type SqlTable } from "~/lib/SqlTable";
 import { normalizedRecChngRecord, num, str, type RecChngRecord } from "~/lib/recChng";
 import { compareOptional } from "~/lib/runnerEntry";
 import { type RecChng, SqlOperation } from "~/schema/rpc-sql-schema";
@@ -22,16 +22,15 @@ export function toBoolean(value: unknown): boolean {
   return value === true || value === 1 || value === "1" || value === "true";
 }
 
-function optionalNumber(value: unknown): number | undefined {
+export function optionalNumber(value: unknown): number | undefined {
   if (value === null || value === undefined || value === "") return undefined;
   const n = Number(value);
   return Number.isNaN(n) ? undefined : n;
 }
 
-/** Parses the result of `resultsQuery`, the rows are not ranked yet. */
-export function parseResultRows(result: RpcValue): ResultRow[] {
-  const table = createSqlTable(result);
-  return Array.from({ length: table.rowCount() }, (_, i) => ({
+/** Parses the run and competitor fields common to `resultsQuery` and `classRunsQuery`. */
+export function parseRunFields(table: SqlTable, i: number): Omit<ResultRow, "order"> {
+  return {
     id: Number(table.get(i, "id")),
     starttimems: optionalNumber(table.get(i, "starttimems")),
     timems: Number(table.get(i, "timems") ?? 0),
@@ -42,7 +41,13 @@ export function parseResultRows(result: RpcValue): ResultRow[] {
     firstname: table.get(i, "firstname")?.toString(),
     lastname: table.get(i, "lastname")?.toString(),
     registration: table.get(i, "registration")?.toString(),
-  }));
+  };
+}
+
+/** Parses the result of `resultsQuery`, the rows are not ranked yet. */
+export function parseResultRows(result: RpcValue): ResultRow[] {
+  const table = createSqlTable(result);
+  return Array.from({ length: table.rowCount() }, (_, i) => parseRunFields(table, i));
 }
 
 export function isFinished(row: ResultRow): boolean {
@@ -89,7 +94,7 @@ export function rankResults(rows: ResultRow[]): ResultRow[] {
   });
 }
 
-function patchRun(row: ResultRow, record: RecChngRecord, stageId: number | undefined): ResultRow | undefined {
+function patchRun<T extends ResultRow>(row: T, record: RecChngRecord, stageId: number | undefined): T | undefined {
   if (!record) return row;
   if ("stageid" in record && num(record.stageid) !== stageId) return undefined;
   if ("isrunning" in record && !toBoolean(record.isrunning)) return undefined;
@@ -102,7 +107,7 @@ function patchRun(row: ResultRow, record: RecChngRecord, stageId: number | undef
   return patched;
 }
 
-function patchCompetitor(row: ResultRow, record: RecChngRecord): ResultRow {
+function patchCompetitor<T extends ResultRow>(row: T, record: RecChngRecord): T {
   if (!record) return row;
   const patched = { ...row };
   if ("firstname" in record) patched.firstname = str(record.firstname);
@@ -111,29 +116,42 @@ function patchCompetitor(row: ResultRow, record: RecChngRecord): ResultRow {
   return patched;
 }
 
-export type ResultsChange = {
-  rows: ResultRow[];
+export type ClassRunsChange<T> = {
+  rows: T[];
   /** The change may add rows that are not loaded, and it carries too little data to add them locally. */
   reload: boolean;
 };
 
-/**
- * Applies a record change to the class results rows, keeping them ranked.
- * All runs of the class are loaded, so only a run entering the stage / race, or a competitor
- * entering the class, needs a reload.
- */
+/** Applies a record change to the class results rows, keeping them ranked. */
 export function applyRecChngToResults(
   rows: ResultRow[],
   recchng: RecChng,
   stageId: number | undefined,
   classId: number | undefined,
-): ResultsChange {
+): ClassRunsChange<ResultRow> {
+  return applyRecChngToClassRuns(rows, recchng, stageId, classId, { arrange: rankResults });
+}
+
+/**
+ * Applies a record change to the rows of a class, `arrange` orders them after the change
+ * and `patchRun` applies the changed run fields specific to the row type.
+ * All runs of the class are loaded, so only a run entering the stage / race, or a competitor
+ * entering the class, needs a reload.
+ */
+export function applyRecChngToClassRuns<T extends ResultRow>(
+  rows: T[],
+  recchng: RecChng,
+  stageId: number | undefined,
+  classId: number | undefined,
+  options: { arrange: (rows: T[]) => T[]; patchRun?: (row: T, record: RecChngRecord) => T },
+): ClassRunsChange<T> {
+  const { arrange, patchRun: patchOwnFields = (row: T) => row } = options;
   const { table, id, op } = recchng;
   const unchanged = { rows, reload: false };
   if (typeof id !== "number") return unchanged;
   const record = normalizedRecChngRecord(recchng);
-  const removeRows = (keep: (r: ResultRow) => boolean): ResultsChange =>
-    rows.every(keep) ? unchanged : { rows: rankResults(rows.filter(keep)), reload: false };
+  const removeRows = (keep: (r: T) => boolean): ClassRunsChange<T> =>
+    rows.every(keep) ? unchanged : { rows: arrange(rows.filter(keep)), reload: false };
 
   switch (table) {
     case "runs": {
@@ -146,7 +164,8 @@ export function applyRecChngToResults(
       }
       const patched = patchRun(row, record, stageId);
       if (!patched) return removeRows(r => r.id !== id);
-      return { rows: rankResults(rows.map(r => r.id === id ? patched : r)), reload: false };
+      const changed = patchOwnFields(patched, record);
+      return { rows: arrange(rows.map(r => r.id === id ? changed : r)), reload: false };
     }
 
     case "competitors": {

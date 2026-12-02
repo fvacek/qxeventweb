@@ -4,6 +4,7 @@ import { useQxEventApi } from "~/api/qxeventApi";
 import { Button } from "~/components/ui/button";
 import { Table, type TableColumn } from "~/components/ui/table";
 import { ClassSelector } from "~/components/ClassSelector";
+import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import type { ClassDef } from "~/lib/classDef";
 import { createDebounced, createLiveRows } from "~/lib/reactive";
 import { formatStartTime, fullName } from "~/lib/runnerEntry";
@@ -82,13 +83,6 @@ export default function ResultsTab(props: {
     return `+${formatResultTime(row.timems - best)}`;
   };
 
-  const formatStatus = (row: ResultRow) => {
-    const status = resultStatus(row);
-    if (!status) return "";
-    const color = status === "OK" ? "status-ok" : "status-error";
-    return <span class={`inline-block w-10 rounded px-1 text-center text-xs font-semibold ${color}`}>{status}</span>;
-  };
-
   const resultColumns: TableColumn<ResultRow>[] = [
     {
       key: "order",
@@ -137,7 +131,7 @@ export default function ResultsTab(props: {
     {
       key: "status",
       header: "Status",
-      cell: formatStatus,
+      cell: (row) => <ResultStatusBadge row={row} />,
       sortable: false,
       align: "center",
       width: "64px",

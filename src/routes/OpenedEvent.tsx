@@ -1,7 +1,7 @@
-import { For, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import { useWsClient } from "~/context/WsClient";
 import { useAuth } from "~/context/AuthContext";
-import { eventName } from "~/lib/eventConfig";
+import { eventName, isEventOrganizer } from "~/lib/eventConfig";
 import { createOpenedEvent } from "~/stores/openedEvent";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "~/components/ui/tabs";
 import { StageControl } from "~/components/StageControl";
@@ -9,6 +9,7 @@ import EventInfoTab from "~/components/EventInfoTab";
 import StartTab from "~/components/StartTab";
 import ResultsTab from "~/components/ResultsTab";
 import LateEntriesTab from "~/components/LateEntriesTab";
+import RunsTab from "~/components/RunsTab";
 
 interface EventProps {
   event_id_str: string;
@@ -21,7 +22,11 @@ const OpenedEvent = (props: EventProps) => {
   // Derived from the route param, so navigating to another event reloads instead of keeping the old one.
   const eventId = () => parseInt(props.event_id_str);
   const { eventConfig, eventRecord, workingStage, setWorkingStage, loading, error, onRecchng } = createOpenedEvent(eventId);
-  const [activeTab, setActiveTab] = createSignal("runs");
+  const [activeTab, setActiveTab] = createSignal("start");
+
+  const isOrganizer = createMemo(() => isEventOrganizer(eventRecord(), user()?.email));
+  // The Runs tab disappears when the user signs out or loses the organizer role, even while it is open.
+  const shownTab = () => activeTab() === "runs" && !isOrganizer() ? "start" : activeTab();
 
   return (
     <div class="flex w-full flex-col items-center justify-center p-4">
@@ -58,19 +63,22 @@ const OpenedEvent = (props: EventProps) => {
 
       {!loading() && !error() && eventRecord() && (
         <div class="w-full max-w-7xl">
-          <Tabs value={activeTab()} onChange={setActiveTab} class="w-full">
+          <Tabs value={shownTab()} onChange={setActiveTab} class="w-full">
             <TabsList class="flex w-full flex-row">
-              <TabsTrigger value="runs">Start</TabsTrigger>
+              <TabsTrigger value="start">Start</TabsTrigger>
               <TabsTrigger value="results">Results</TabsTrigger>
               <TabsTrigger value="event-info">Event info</TabsTrigger>
               <TabsTrigger value="late_entries" disabled={!user()}>Late entries</TabsTrigger>
+              <Show when={isOrganizer()}>
+                <TabsTrigger value="runs">Runs</TabsTrigger>
+              </Show>
             </TabsList>
 
             <TabsContent value="event-info" class="space-y-4">
               <EventInfoTab eventConfig={eventConfig} eventRecord={eventRecord} />
             </TabsContent>
 
-            <TabsContent value="runs" class="space-y-4">
+            <TabsContent value="start" class="space-y-4">
               <StartTab
                 eventId={eventId()}
                 eventConfig={() => eventConfig}
@@ -95,6 +103,10 @@ const OpenedEvent = (props: EventProps) => {
                 workingStage={workingStage}
                 onRecchng={onRecchng}
               />
+            </TabsContent>
+
+            <TabsContent value="runs" class="space-y-4">
+              <RunsTab eventId={eventId()} eventConfig={() => eventConfig} workingStage={workingStage} onRecchng={onRecchng} />
             </TabsContent>
           </Tabs>
         </div>

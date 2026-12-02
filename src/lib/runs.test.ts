@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { SqlOperation, type RecChng } from "~/schema/rpc-sql-schema";
+import { applyRecChngToRuns, sortRuns, type RunRow } from "./runs";
+
+const row = (id: number, starttimems: number | undefined, timems = 0): RunRow =>
+  ({ id, siid: id * 1000, starttimems, timems, disqualified: false, competitor_id: id + 100 });
+const rows = () => sortRuns([row(4, undefined), row(3, 3000), row(2, 2000, 50000), row(1, 1000, 60000)]);
+const ids = (rs: RunRow[]) => rs.map(r => r.id);
+const apply = (recchng: RecChng) => applyRecChngToRuns(rows(), recchng, 1, 7);
+
+describe("applyRecChngToRuns", () => {
+  it("sorts by start time, runs without one last", () => {
+    expect(ids(rows())).toEqual([1, 2, 3, 4]);
+    expect(ids(apply({ table: "runs", id: 1, op: SqlOperation.Update, record: { startTimeMs: 2500 } }).rows)).toEqual([2, 1, 3, 4]);
+  });
+
+  it("keeps the order when a runner finishes", () => {
+    const { rows: result } = apply({ table: "runs", id: 3, op: SqlOperation.Update, record: { timeMs: 40000 } });
+    expect(ids(result)).toEqual([1, 2, 3, 4]);
+    expect(result[2]).toMatchObject({ timems: 40000 });
+    expect(result[2]).not.toHaveProperty("order");
+  });
+
+  it("patches the SI number", () => {
+    expect(apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { siId: 777 } }).rows[1].siid).toBe(777);
+    expect(apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { siId: null } }).rows[1].siid).toBeUndefined();
+  });
+
+  it("removes a run that is not running anymore and reloads for a new one", () => {
+    expect(ids(apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { isRunning: false } }).rows)).toEqual([1, 3, 4]);
+    expect(apply({ table: "runs", id: 9, op: SqlOperation.Update, record: { isRunning: true } }).reload).toBe(true);
+  });
+});
