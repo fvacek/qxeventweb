@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { useWsClient } from "~/context/WsClient";
 import { useQxEventApi } from "~/api/qxeventApi";
 import { Button } from "~/components/ui/button";
@@ -13,7 +13,7 @@ import { createDebounced, createLiveRows } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { formatResultTime, isFinished, runStatus } from "~/lib/results";
 import type { NewRunTarget } from "~/lib/runEdit";
-import { applyRecChngToRuns, type RunRow } from "~/lib/runs";
+import { applyRecChngToRuns, CARD_FLAGS, type CardFlag, type RunRow } from "~/lib/runs";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { EventRecord } from "~/schema/event-record-schema";
 import type { RecChng } from "~/schema/rpc-sql-schema";
@@ -21,6 +21,14 @@ import type { Listen } from "~/lib/emitter";
 
 // A new competitor's runs arrive as separate inserts, so the reload waits for them.
 const RUNS_RELOAD_DELAY_MS = 500;
+
+const CARD_FLAG_BADGES: Record<CardFlag, { label: string; class: string }> = {
+  cardlent: { label: "REN", class: "status-warn" },
+  cardreturned: { label: "RET", class: "status-ok" },
+};
+
+/** Rented cards still to be returned sort first, then the returned ones, runs without a card flag last. */
+const cardFlagsOrder = (row: RunRow) => row.cardreturned ? 1 : row.cardlent ? 0 : undefined;
 
 export default function RunsTab(props: {
   eventId: number;
@@ -154,6 +162,23 @@ export default function RunsTab(props: {
       cell: (row) => row.siid || "",
       sortFn: (a, b) => compareOptional(a.siid, b.siid),
       width: "100px",
+    },
+    {
+      key: "cardflags",
+      header: "Card flags",
+      cell: (row) => (
+        <div class="flex gap-1">
+          <For each={CARD_FLAGS.filter(flag => row[flag])}>
+            {(flag) => (
+              <span class={`rounded px-1 text-xs font-semibold ${CARD_FLAG_BADGES[flag].class}`}>
+                {CARD_FLAG_BADGES[flag].label}
+              </span>
+            )}
+          </For>
+        </div>
+      ),
+      sortFn: (a, b) => compareOptional(cardFlagsOrder(a), cardFlagsOrder(b)),
+      width: "110px",
     },
     {
       key: "finishtimems",

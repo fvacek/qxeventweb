@@ -105,6 +105,11 @@
     color: var(--ok);
 }
 
+.status-warn {
+    background-color: color-mix(in srgb, var(--warn) 25%, transparent);
+    color: var(--warn);
+}
+
 .status-error {
     background-color: color-mix(in srgb, var(--error) 25%, transparent);
     color: var(--error);
