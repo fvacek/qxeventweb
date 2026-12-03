@@ -59,6 +59,11 @@ describe("applyRecChngToResults", () => {
     expect(apply({ table: "competitors", id: 200, op: SqlOperation.Insert, record: { classId: 3 } }).reload).toBe(false);
   });
 
+  it("reloads on run inserted into the stage", () => {
+    expect(apply({ table: "runs", id: 200, op: SqlOperation.Insert, record: { stageId: STAGE } }).reload).toBe(true);
+    expect(apply({ table: "runs", id: 200, op: SqlOperation.Insert, record: { stageId: STAGE + 1 } }).reload).toBe(false);
+  });
+
   it("patches competitor names", () => {
     const { rows: result } = apply({ table: "competitors", id: 101, op: SqlOperation.Update, record: { firstName: "Petr" } });
     expect(result[0].firstname).toBe("Petr");

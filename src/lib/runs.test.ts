@@ -4,7 +4,7 @@ import { runStatus } from "./results";
 import { applyRecChngToRuns, sortRuns, type RunRow } from "./runs";
 
 const row = (id: number, starttimems: number | undefined, timems = 0): RunRow =>
-  ({ id, siid: id * 1000, starttimems, timems, competitor_id: id + 100 });
+  ({ id, isrunning: true, siid: id * 1000, starttimems, timems, competitor_id: id + 100 });
 const rows = () => sortRuns([row(4, undefined), row(3, 3000), row(2, 2000, 50000), row(1, 1000, 60000)]);
 const ids = (rs: RunRow[]) => rs.map(r => r.id);
 const apply = (recchng: RecChng) => applyRecChngToRuns(rows(), recchng, 1, 7);
@@ -40,8 +40,16 @@ describe("applyRecChngToRuns", () => {
     expect(runStatus(cleared[2])).toBeUndefined();
   });
 
-  it("removes a run that is not running anymore and reloads for a new one", () => {
-    expect(ids(apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { isRunning: false } }).rows)).toEqual([1, 3, 4]);
-    expect(apply({ table: "runs", id: 9, op: SqlOperation.Update, record: { isRunning: true } }).reload).toBe(true);
+  it("keeps a run that is not running", () => {
+    const { rows: result, reload } = apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { isRunning: false } });
+    expect(ids(result)).toEqual([1, 2, 3, 4]);
+    expect(result[1].isrunning).toBe(false);
+    expect(reload).toBe(false);
+    expect(applyRecChngToRuns(result, { table: "runs", id: 2, op: SqlOperation.Update, record: { isRunning: true } }, 1, 7).rows[1].isrunning).toBe(true);
+  });
+
+  it("removes a run moved to another stage and reloads for one entering the stage", () => {
+    expect(ids(apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { stageId: 2 } }).rows)).toEqual([1, 3, 4]);
+    expect(apply({ table: "runs", id: 9, op: SqlOperation.Update, record: { stageId: 1 } }).reload).toBe(true);
   });
 });

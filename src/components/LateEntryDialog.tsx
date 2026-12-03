@@ -144,29 +144,15 @@ export function createLateEntryDialogController(args: {
     if (!registration) return;
 
     try {
-      const records = await api.findRegistrations(args.eventId(), registration);
-      if (records.length === 0) {
-        showToast({ title: "Registration not found", description: `No record found for registration ${registration}`, variant: "destructive" });
-        return;
-      }
-      if (records.length > 1) {
-        showToast({ title: "Registration not found", description: `Multiple records found for registration ${registration}`, variant: "destructive" });
-        return;
-      }
-
-      const regrec = records[0];
-      const regFirstname = regrec.firstname?.toString();
-      const regLastname = regrec.lastname?.toString();
-      const regSiid = regrec.siid === undefined || regrec.siid === null ? undefined : Number(regrec.siid);
-
+      const found = await api.findRegistration(args.eventId(), registration);
       setDraft(prev => prev && {
         ...prev,
         edit: {
           ...editOf(prev),
           registration: registration,
-          firstname: regFirstname ?? prev.run?.firstname,
-          lastname: regLastname ?? prev.run?.lastname,
-          siid: regSiid ?? prev.run?.siid,
+          firstname: found.firstname ?? prev.run?.firstname,
+          lastname: found.lastname ?? prev.run?.lastname,
+          siid: found.siid ?? prev.run?.siid,
         },
       });
     } catch (error) {

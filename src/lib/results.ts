@@ -122,7 +122,6 @@ export function rankResults(rows: ResultRow[]): ResultRow[] {
 function patchRun<T extends ResultRow>(row: T, record: RecChngRecord, stageId: number | undefined): T | undefined {
   if (!record) return row;
   if ("stageid" in record && num(record.stageid) !== stageId) return undefined;
-  if ("isrunning" in record && !toBoolean(record.isrunning)) return undefined;
   const patched = { ...row };
   if ("timems" in record) patched.timems = num(record.timems) ?? 0;
   if ("starttimems" in record) patched.starttimems = num(record.starttimems);
@@ -160,6 +159,7 @@ export function applyRecChngToResults(
 /**
  * Applies a record change to the rows of a class, `arrange` orders them after the change
  * and `patchRun` applies the changed run fields specific to the row type.
+ * Not running runs are removed unless `keepNotRunning` is set.
  * All runs of the class are loaded, so only a run entering the stage / race, or a competitor
  * entering the class, needs a reload.
  */
@@ -168,9 +168,9 @@ export function applyRecChngToClassRuns<T extends ResultRow>(
   recchng: RecChng,
   stageId: number | undefined,
   classId: number | undefined,
-  options: { arrange: (rows: T[]) => T[]; patchRun?: (row: T, record: RecChngRecord) => T },
+  options: { arrange: (rows: T[]) => T[]; patchRun?: (row: T, record: RecChngRecord) => T; keepNotRunning?: boolean },
 ): ClassRunsChange<T> {
-  const { arrange, patchRun: patchOwnFields = (row: T) => row } = options;
+  const { arrange, patchRun: patchOwnFields = (row: T) => row, keepNotRunning = false } = options;
   const { table, id, op } = recchng;
   const unchanged = { rows, reload: false };
   if (typeof id !== "number") return unchanged;
@@ -181,13 +181,16 @@ export function applyRecChngToClassRuns<T extends ResultRow>(
   switch (table) {
     case "runs": {
       if (op === SqlOperation.Delete) return removeRows(r => r.id !== id);
+      // The class of the run is not known here.
+      if (op === SqlOperation.Insert) return { rows, reload: stageId !== undefined && num(record?.stageid) === stageId };
       if (op !== SqlOperation.Update) return unchanged;
       const row = rows.find(r => r.id === id);
       if (!row) {
-        const entersResults = !!record && (toBoolean(record.isrunning) || num(record.stageid) === stageId);
+        const entersResults = !!record && ((!keepNotRunning && toBoolean(record.isrunning)) || num(record.stageid) === stageId);
         return { rows, reload: entersResults };
       }
-      const patched = patchRun(row, record, stageId);
+      const stopsRunning = !keepNotRunning && !!record && "isrunning" in record && !toBoolean(record.isrunning);
+      const patched = stopsRunning ? undefined : patchRun(row, record, stageId);
       if (!patched) return removeRows(r => r.id !== id);
       const changed = patchOwnFields(patched, record);
       return { rows: arrange(rows.map(r => r.id === id ? changed : r)), reload: false };

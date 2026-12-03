@@ -1,12 +1,12 @@
 import { toCpon } from "libshv-js";
 import { describe, expect, it } from "vitest";
-import { applyRunEdit, parseResultTime, parseTimeOfDay, updateCompetitorRpcParams, updateRunRpcParams, type RunEdit } from "./runEdit";
+import { applyRunEdit, insertCompetitorRpcParams, insertRunRpcParams, NEW_RUN_ROW, parseResultTime, parseTimeOfDay, updateCompetitorRpcParams, updateRunRpcParams, type RunEdit } from "./runEdit";
 import type { RunRow } from "./runs";
 
 const stageStart = new Date(2026, 5, 1, 10, 0, 0);
 const MIN = 60_000;
 const row: RunRow = {
-  id: 1, competitor_id: 101, lastname: "Novak", firstname: "Jan", registration: "ABC1234", siid: 777,
+  id: 1, competitor_id: 101, isrunning: true, lastname: "Novak", firstname: "Jan", registration: "ABC1234", siid: 777,
   starttimems: 5 * MIN, finishtimems: 35 * MIN + 250, timems: 30 * MIN + 250,
 };
 const apply = (text: RunEdit["text"], flags: RunEdit["flags"] = {}, base = row) => applyRunEdit(base, { text, flags }, stageStart);
@@ -73,6 +73,16 @@ describe("applyRunEdit", () => {
   it("reports invalid values", () => {
     expect(Object.keys(apply({ siid: "12a", starttimems: "10", timems: "x" }).errors)).toEqual(["siid", "starttimems", "timems"]);
     expect(apply({ finishtimems: "10:04:00" }).errors).toHaveProperty("finishtimems");
+  });
+});
+
+describe("insertRunRpcParams and insertCompetitorRpcParams", () => {
+  it("sends the filled fields without the record ID", () => {
+    const { change, errors } = apply({ lastname: "Dvorak", firstname: "", siid: "5", starttimems: "10:05:00" }, {}, NEW_RUN_ROW);
+    expect(errors).toStrictEqual({});
+    expect(toCpon(insertCompetitorRpcParams(7, change.competitor))).toBe('{"competitor":{"classid":7,"lastname":"Dvorak"},"op":"Insert"}');
+    expect(toCpon(insertRunRpcParams(2, 3, change.run))).toBe(
+      '{"run":{"competitorid":2,"stageid":3,"siid":5,"starttimems":300000},"op":"Insert"}');
   });
 });
 

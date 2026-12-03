@@ -1,15 +1,15 @@
 import type { RpcValue } from "libshv-js";
-import { parse } from "valibot";
+import { number, parse } from "valibot";
 
 import { useAppConfig } from "~/context/AppConfig";
 import { useWsClient } from "~/context/WsClient";
 import { callRpcMethod } from "~/lib/rpc";
-import { createSqlTable, type TableCell } from "~/lib/SqlTable";
+import { createSqlTable } from "~/lib/SqlTable";
 import { makeMapRecursive, rpcMapToObject } from "~/lib/utils";
 import { parseEventConfig, type EventConfig } from "~/lib/eventConfig";
 import { parseClassDefs, type ClassDef } from "~/lib/classDef";
-import { parseResultRows, rankResults, type ResultRow } from "~/lib/results";
-import { updateCompetitorRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
+import { optionalNumber, parseResultRows, rankResults, type ResultRow } from "~/lib/results";
+import { insertCompetitorRpcParams, insertRunRpcParams, updateCompetitorRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
 import { parseRunRows, sortRuns, type RunRow } from "~/lib/runs";
 import { lateEntryRpcParams, parseRunnerEntryRows, parseRunnerRows, type LateEntry, type RunnerEntryRow } from "~/lib/runnerEntry";
 import {
@@ -25,6 +25,8 @@ import {
   type EventTableRecord,
 } from "~/schema/event-record-schema";
 import { CONFIG_QUERY, classRunsQuery, classesQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery } from "./sql";
+
+export type Registration = { firstname?: string; lastname?: string; siid?: number };
 
 /**
  * Typed qxeventd API over the current broker connection: each method makes the RPC call
@@ -103,6 +105,14 @@ export function useQxEventApi() {
       await call(config.eventApiPath(eventId), "updateCompetitor", updateCompetitorRpcParams(competitorId, competitor));
     },
 
+    /** Adds a competitor to the class, @returns its ID. Their runs have to be inserted separately. */
+    insertCompetitor: async (eventId: number, classId: number, competitor: RunChange["competitor"]): Promise<number> =>
+      parse(number(), await call(config.eventApiPath(eventId), "updateCompetitor", insertCompetitorRpcParams(classId, competitor))),
+
+    /** Adds a run of the competitor in the stage, @returns its ID */
+    insertRun: async (eventId: number, competitorId: number, stageId: number, run: RunChange["run"]): Promise<number> =>
+      parse(number(), await call(config.eventApiPath(eventId), "updateRun", insertRunRpcParams(competitorId, stageId, run))),
+
     /** @param ownerId when set, only this user's late entries */
     listLateEntries: async (eventId: number, stage: number, ownerId: string | undefined): Promise<RunnerEntryRow[]> =>
       parseRunnerEntryRows(await query(eventId, lateEntriesQuery(stage, ownerId))),
@@ -111,9 +121,16 @@ export function useQxEventApi() {
     getLateEntry: async (eventId: number, stage: number, ownerId: string | undefined, changeId: number): Promise<RunnerEntryRow | undefined> =>
       parseRunnerEntryRows(await query(eventId, lateEntriesQuery(stage, ownerId, changeId)))[0],
 
-    findRegistrations: async (eventId: number, registration: string): Promise<Record<string, TableCell>[]> => {
+    /** Finds the runner in the registrations, throws when there is not exactly one. */
+    findRegistration: async (eventId: number, registration: string): Promise<Registration> => {
       const table = createSqlTable(await query(eventId, registrationQuery(registration)));
-      return Array.from({ length: table.rowCount() }, (_, i) => table.recordAt(i));
+      if (table.rowCount() === 0) throw new Error(`No record found for registration ${registration}`);
+      if (table.rowCount() > 1) throw new Error(`Multiple records found for registration ${registration}`);
+      return {
+        firstname: table.get(0, "firstname")?.toString(),
+        lastname: table.get(0, "lastname")?.toString(),
+        siid: optionalNumber(table.get(0, "siid")),
+      };
     },
 
     /** Creates (no `changeId`) or updates a late entry. */

@@ -24,6 +24,12 @@ describe("queries", () => {
     }
   });
 
+  it("leave out the not running runs except in the Runs tab", () => {
+    expect(runsQuery(7, 1)).toContain("runs.isRunning = true");
+    expect(resultsQuery(7, 1)).toContain("runs.isRunning = true");
+    expect(classRunsQuery(7, 1)).not.toContain("runs.isRunning = true");
+  });
+
   it("filter late entries by owner only when one is given", () => {
     expect(lateEntriesQuery(2, "a@example.com")).toContain("AND qxchanges.user_id = 'a@example.com'");
     expect(lateEntriesQuery(2, undefined)).not.toContain("qxchanges.user_id =");

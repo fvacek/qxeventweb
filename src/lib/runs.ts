@@ -1,18 +1,19 @@
 import type { RpcValue } from "libshv-js";
 import { createSqlTable } from "~/lib/SqlTable";
 import { num, type RecChngRecord } from "~/lib/recChng";
-import { applyRecChngToClassRuns, optionalNumber, parseRunFields, type ClassRunsChange, type ResultRow } from "~/lib/results";
+import { applyRecChngToClassRuns, optionalNumber, parseRunFields, toBoolean, type ClassRunsChange, type ResultRow } from "~/lib/results";
 import { compareOptional } from "~/lib/runnerEntry";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 
 /** Row of the Runs tab; like the start time, the finish time is relative to the stage start. */
-export type RunRow = Omit<ResultRow, "order"> & { siid?: number; finishtimems?: number; penaltytimems?: number };
+export type RunRow = Omit<ResultRow, "order"> & { isrunning: boolean; siid?: number; finishtimems?: number; penaltytimems?: number };
 
 /** Parses the result of `classRunsQuery`. */
 export function parseRunRows(result: RpcValue): RunRow[] {
   const table = createSqlTable(result);
   return Array.from({ length: table.rowCount() }, (_, i) => ({
     ...parseRunFields(table, i),
+    isrunning: toBoolean(table.get(i, "isrunning")),
     siid: optionalNumber(table.get(i, "siid")),
     finishtimems: optionalNumber(table.get(i, "finishtimems")),
     penaltytimems: optionalNumber(table.get(i, "penaltytimems")),
@@ -27,6 +28,7 @@ export function sortRuns(rows: RunRow[]): RunRow[] {
 function patchRunRow(row: RunRow, record: RecChngRecord): RunRow {
   if (!record) return row;
   const patched = { ...row };
+  if ("isrunning" in record) patched.isrunning = toBoolean(record.isrunning);
   if ("siid" in record) patched.siid = num(record.siid);
   if ("finishtimems" in record) patched.finishtimems = num(record.finishtimems);
   if ("penaltytimems" in record) patched.penaltytimems = num(record.penaltytimems);
@@ -40,5 +42,5 @@ export function applyRecChngToRuns(
   stageId: number | undefined,
   classId: number | undefined,
 ): ClassRunsChange<RunRow> {
-  return applyRecChngToClassRuns(rows, recchng, stageId, classId, { arrange: sortRuns, patchRun: patchRunRow });
+  return applyRecChngToClassRuns(rows, recchng, stageId, classId, { arrange: sortRuns, patchRun: patchRunRow, keepNotRunning: true });
 }

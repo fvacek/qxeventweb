@@ -14,7 +14,7 @@ import { useQxEventApi } from "~/api/qxeventApi";
 import { errorMessage } from "~/lib/reactive";
 import { fullName } from "~/lib/runnerEntry";
 import { RUN_FLAGS, runStatus, type RunFlag } from "~/lib/results";
-import { applyRunEdit, runFieldText, type RunEdit, type RunTextField } from "~/lib/runEdit";
+import { applyRunEdit, NEW_RUN_ROW, runFieldText, type NewRunTarget, type RunEdit, type RunTextField } from "~/lib/runEdit";
 import type { RunRow } from "~/lib/runs";
 import { isRecordEmpty } from "~/lib/utils";
 
@@ -39,10 +39,11 @@ function DetailItem(props: { label: string; children: JSX.Element }) {
   );
 }
 
-/** Detail of a run, open while `row` is set. Fields not edited follow the live changes of the row. */
+/** Detail of a run, open while `row` or `newRun` is set; with `newRun` a new competitor and their runs in all the stages are created. Fields not edited follow the live changes of the row. */
 export default function RunDetailDialog(props: {
   eventId: number;
   row: RunRow | undefined;
+  newRun?: NewRunTarget;
   className: string | undefined;
   stageStart: Date | undefined;
   canEdit: boolean;
@@ -52,9 +53,22 @@ export default function RunDetailDialog(props: {
   const [edit, setEdit] = createSignal<RunEdit>(NO_EDIT);
   const [saving, setSaving] = createSignal(false);
 
+  const [loadingRegistration, setLoadingRegistration] = createSignal(false);
+  /** Competitor already created for the new run, set when the save failed after that. */
+  let createdCompetitorId: number | undefined;
+  /** IDs of their runs already created, by stage. */
+  const createdRunIds = new Map<number, number>();
+
+  const openRow = () => props.newRun ? NEW_RUN_ROW : props.row;
   // The last row stays shown while the dialog is closing.
-  const shownRow = createMemo<RunRow | undefined>(prev => props.row ?? prev);
-  createEffect(on(() => props.row?.id, id => { if (id !== undefined) setEdit(NO_EDIT); }));
+  const shownRow = createMemo<RunRow | undefined>(prev => openRow() ?? prev);
+  const isNew = () => shownRow() === NEW_RUN_ROW;
+  createEffect(on(() => openRow()?.id, id => {
+    if (id === undefined) return;
+    setEdit(NO_EDIT);
+    createdCompetitorId = undefined;
+    createdRunIds.clear();
+  }));
 
   const result = createMemo(() => {
     const row = shownRow();
@@ -66,7 +80,8 @@ export default function RunDetailDialog(props: {
     return change !== undefined && !(isRecordEmpty(change.run) && isRecordEmpty(change.competitor));
   };
   const disabled = () => !props.canEdit || saving();
-  const canSave = () => !disabled() && isChanged() && !hasErrors();
+  const hasName = () => !!(result()?.row.lastname || result()?.row.firstname);
+  const canSave = () => !disabled() && !loadingRegistration() && isChanged() && !hasErrors() && (!isNew() || hasName());
 
   const setText = (field: RunTextField, value: string) => setEdit(prev => {
     const text = { ...prev.text, [field]: value };
@@ -77,8 +92,79 @@ export default function RunDetailDialog(props: {
   const setFlag = (flag: RunFlag, value: boolean) =>
     setEdit(prev => ({ ...prev, flags: { ...prev.flags, [flag]: value } }));
 
+  const registrationText = () => edit().text.registration?.trim().toUpperCase() ?? "";
+
+  /** Fills the runner found by the registration, the fields can be edited then. */
+  const loadRegistration = async () => {
+    const target = props.newRun;
+    const registration = registrationText();
+    if (!target || !registration) return;
+    setLoadingRegistration(true);
+    try {
+      const found = await api.findRegistration(props.eventId, registration);
+      // The dialog may be closed or another registration entered meanwhile.
+      if (props.newRun !== target || registrationText() !== registration) return;
+      setEdit(prev => ({
+        ...prev,
+        text: {
+          ...prev.text,
+          registration,
+          firstname: found.firstname ?? "",
+          lastname: found.lastname ?? "",
+          siid: found.siid ? found.siid.toString() : "",
+        },
+      }));
+    } catch (error) {
+      showToast({ title: "Load registration error", description: errorMessage(error), variant: "destructive" });
+    } finally {
+      setLoadingRegistration(false);
+    }
+  };
+
+  const saveNew = async (target: NewRunTarget) => {
+    const change = result()?.change;
+    if (!change) return;
+    setSaving(true);
+    try {
+      // When a later call fails, the repeated save must not create the same records again.
+      if (createdCompetitorId === undefined) {
+        createdCompetitorId = await api.insertCompetitor(props.eventId, target.classId, change.competitor);
+      } else {
+        // All the fields, one filled in the failed save may be cleared now.
+        const { lastname, firstname, registration } = change.competitor;
+        await api.updateCompetitor(props.eventId, createdCompetitorId, { lastname, firstname, registration });
+      }
+      // Like in QuickEvent, the competitor has a run in every stage, the SI is common to all of them.
+      const { siid } = change.run;
+      for (let stageId = 1; stageId <= target.stageCount; stageId++) {
+        if (stageId === target.stageId) continue;
+        const runId = createdRunIds.get(stageId);
+        if (runId === undefined) {
+          createdRunIds.set(stageId, await api.insertRun(props.eventId, createdCompetitorId, stageId, { siid }));
+        } else {
+          await api.updateRun(props.eventId, runId, { siid });
+        }
+      }
+      // The edited run is the last one, so it never has to be updated by a repeated save.
+      await api.insertRun(props.eventId, createdCompetitorId, target.stageId, change.run);
+      showToast({ title: "Competitor created" });
+      props.onClose();
+    } catch (error) {
+      const description = createdCompetitorId === undefined
+        ? errorMessage(error)
+        : `The competitor was created, but not all their runs, save again to finish it. ${errorMessage(error)}`;
+      showToast({ title: "Create competitor error", description, variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = async (e: SubmitEvent) => {
     e.preventDefault();
+    if (props.newRun) {
+      if (canSave()) await saveNew(props.newRun);
+      return;
+    }
     const row = props.row;
     const change = result()?.change;
     if (!row || !change || !canSave()) return;
@@ -120,13 +206,13 @@ export default function RunDetailDialog(props: {
   };
 
   return (
-    <Dialog open={props.row !== undefined} onOpenChange={(open) => { if (!open) props.onClose(); }}>
+    <Dialog open={openRow() !== undefined} onOpenChange={(open) => { if (!open && !(isNew() && saving())) props.onClose(); }}>
       <DialogContent class="max-w-md">
         <Show when={shownRow()}>
           {(row) => (
             <form class="space-y-4" onSubmit={save}>
               <DialogHeader>
-                <DialogTitle>{fullName(row().lastname, row().firstname) || "Run detail"}</DialogTitle>
+                <DialogTitle>{isNew() ? "New entry" : fullName(row().lastname, row().firstname) || "Run detail"}</DialogTitle>
               </DialogHeader>
 
               <Show when={!props.canEdit}>
@@ -135,10 +221,25 @@ export default function RunDetailDialog(props: {
                 </p>
               </Show>
 
+              <Show when={isNew()}>
+                <div class="flex items-end gap-2">
+                  <div class="flex-1"><Field field="registration" label="Registration" /></div>
+                  <Button
+                    variant="secondary"
+                    onClick={loadRegistration}
+                    disabled={disabled() || loadingRegistration() || !registrationText()}
+                  >
+                    {loadingRegistration() ? "Loading..." : "Load"}
+                  </Button>
+                </div>
+              </Show>
+
               <div class="grid grid-cols-2 gap-3">
                 <Field field="lastname" label="Last name" />
                 <Field field="firstname" label="First name" />
-                <Field field="registration" label="Registration" />
+                <Show when={!isNew()}>
+                  <Field field="registration" label="Registration" />
+                </Show>
                 <Field field="siid" label="SI" />
                 <Field field="starttimems" label="Start" placeholder="hh:mm:ss" disabled={!props.stageStart} />
                 <Field field="finishtimems" label="Finish" placeholder="hh:mm:ss" disabled={!props.stageStart} />
@@ -168,12 +269,15 @@ export default function RunDetailDialog(props: {
                   </Show>
                 </DetailItem>
                 <DetailItem label="Class">{props.className || "—"}</DetailItem>
-                <DetailItem label="Run ID">{row().id}</DetailItem>
-                <DetailItem label="Competitor ID">{row().competitor_id}</DetailItem>
+                <Show when={!isNew()}>
+                  <DetailItem label="Running">{row().isrunning ? "Yes" : "No"}</DetailItem>
+                  <DetailItem label="Run ID">{row().id}</DetailItem>
+                  <DetailItem label="Competitor ID">{row().competitor_id}</DetailItem>
+                </Show>
               </dl>
 
               <DialogFooter>
-                <Button variant="outline" onClick={props.onClose}>{props.canEdit ? "Cancel" : "Close"}</Button>
+                <Button variant="outline" onClick={props.onClose} disabled={isNew() && saving()}>{props.canEdit ? "Cancel" : "Close"}</Button>
                 <Show when={props.canEdit}>
                   <Button type="submit" disabled={!canSave()}>{saving() ? "Saving..." : "Save"}</Button>
                 </Show>

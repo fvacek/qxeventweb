@@ -7,14 +7,18 @@ import { ClassSelector } from "~/components/ClassSelector";
 import RunDetailDialog from "~/components/RunDetailDialog";
 import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import type { ClassDef } from "~/lib/classDef";
-import { createLiveRows } from "~/lib/reactive";
+import { createDebounced, createLiveRows } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { formatResultTime, isFinished, runStatus } from "~/lib/results";
+import type { NewRunTarget } from "~/lib/runEdit";
 import { applyRecChngToRuns, type RunRow } from "~/lib/runs";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { EventRecord } from "~/schema/event-record-schema";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 import type { Listen } from "~/lib/emitter";
+
+// A new competitor's runs arrive as separate inserts, so the reload waits for them.
+const RUNS_RELOAD_DELAY_MS = 500;
 
 export default function RunsTab(props: {
   eventId: number;
@@ -53,14 +57,33 @@ export default function RunsTab(props: {
     if (detailRun() === undefined) setDetailRunId(undefined);
   });
 
+  // In Replica mode qxeventd forwards the change to the master DB in QuickEvent.
+  const canEdit = () => ["Master", "Replica"].includes(props.eventRecord()?.db_mode ?? "");
+
+  // The class and stage are kept from the opening, they may be loaded again while the dialog is open.
+  const [newRun, setNewRun] = createSignal<NewRunTarget | undefined>(undefined);
+  const openNewRun = () => {
+    const cd = classDef();
+    const stageId = workingStage();
+    if (cd && stageId !== undefined) setNewRun({ classId: cd.id, className: cd.name, stageId, stageCount: props.eventConfig().stageCount });
+  };
+
   const stageStart = () => {
-    const stage = workingStage();
+    const stage = newRun()?.stageId ?? workingStage();
     return stage === undefined ? undefined : props.eventConfig().stages[stage - 1]?.stageStart;
   };
 
   const runTime = (row: RunRow) => isFinished(row) ? row.timems : undefined;
 
   const columns: TableColumn<RunRow>[] = [
+    {
+      key: "isrunning",
+      header: "Running",
+      cell: (row) => row.isrunning ? "✓" : "",
+      sortFn: (a, b) => Number(b.isrunning) - Number(a.isrunning),
+      align: "center",
+      width: "100px",
+    },
     {
       key: "starttimems",
       header: "Start",
@@ -113,10 +136,12 @@ export default function RunsTab(props: {
     },
   ];
 
+  const scheduleReload = createDebounced(live.reload, RUNS_RELOAD_DELAY_MS);
+
   props.onRecchng(recchng => {
     const { rows, reload } = applyRecChngToRuns(runs(), recchng, workingStage(), classId());
     live.setRows(rows);
-    if (reload) live.reload();
+    if (reload) scheduleReload();
   });
 
   return (
@@ -129,13 +154,18 @@ export default function RunsTab(props: {
             eventId={() => props.eventId}
             workingStage={workingStage}
           />
-          <Button
-            variant="outline"
-            onClick={live.reload}
-            disabled={live.loading() || classId() === undefined || status() !== "Connected"}
-          >
-            {live.loading() ? "Loading..." : "Refresh"}
-          </Button>
+          <div class="flex gap-2 justify-end">
+            <Button onClick={openNewRun} disabled={!canEdit() || classId() === undefined || status() !== "Connected"}>
+              New entry
+            </Button>
+            <Button
+              variant="outline"
+              onClick={live.reload}
+              disabled={live.loading() || classId() === undefined || status() !== "Connected"}
+            >
+              {live.loading() ? "Loading..." : "Refresh"}
+            </Button>
+          </div>
         </div>
 
         {live.error() && (
@@ -157,14 +187,17 @@ export default function RunsTab(props: {
           />
         </div>
 
-        {/* In Replica mode qxeventd forwards the change to the master DB in QuickEvent. */}
         <RunDetailDialog
           eventId={props.eventId}
-          canEdit={["Master", "Replica"].includes(props.eventRecord()?.db_mode ?? "")}
+          canEdit={canEdit()}
           row={detailRun()}
-          className={classDef()?.name}
+          newRun={newRun()}
+          className={newRun()?.className ?? classDef()?.name}
           stageStart={stageStart()}
-          onClose={() => setDetailRunId(undefined)}
+          onClose={() => {
+            setDetailRunId(undefined);
+            setNewRun(undefined);
+          }}
         />
       </div>
     </div>

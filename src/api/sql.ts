@@ -83,15 +83,14 @@ export function resultsQuery(classId: number, stage: number): string {
       AND runs.isRunning = true`;
 }
 
-/** Running runs of a class in the stage for the Runs tab; see `parseRunRows`. */
+/** All runs of a class in the stage for the Runs tab, also the not running ones; see `parseRunRows`. */
 export function classRunsQuery(classId: number, stage: number): string {
-  return `SELECT runs.id, runs.siid, runs.starttimems, runs.finishtimems, runs.penaltytimems, runs.timems, ${RUN_FLAG_COLUMNS},
+  return `SELECT runs.id, runs.isrunning, runs.siid, runs.starttimems, runs.finishtimems, runs.penaltytimems, runs.timems, ${RUN_FLAG_COLUMNS},
       competitors.id AS competitor_id, competitors.firstname, competitors.lastname, competitors.registration
     FROM runs
     INNER JOIN competitors ON runs.competitorid = competitors.id
     WHERE runs.stageid = ${sqlInt(stage)}
-      AND competitors.classid = ${sqlInt(classId)}
-      AND runs.isRunning = true`;
+      AND competitors.classid = ${sqlInt(classId)}`;
 }
 
 export function registrationQuery(registration: string): string {

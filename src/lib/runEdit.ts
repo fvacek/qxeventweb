@@ -26,6 +26,12 @@ export type RunEditResult = {
   errors: Partial<Record<RunTextField, string>>;
 };
 
+/** Where a new competitor is inserted, the edited run is the one in `stageId`, the other stages get a run too. */
+export type NewRunTarget = { classId: number; className: string; stageId: number; stageCount: number };
+
+/** Blank row edited in the dialog of a new run, the IDs are assigned by the DB. */
+export const NEW_RUN_ROW: RunRow = { id: 0, competitor_id: 0, isrunning: true, timems: 0 };
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -145,6 +151,16 @@ export function applyRunEdit(row: RunRow, edit: RunEdit, stageStart: Date | unde
 /** Params of qxeventd's `updateRun` changing an existing run. */
 export function updateRunRpcParams(runId: number, run: RunChange["run"]) {
   return makeMap({ run_id: runId, run: makeMap(run), op: SqlOperation.Update });
+}
+
+/** Params of qxeventd's `updateRun` inserting a run of the competitor. */
+export function insertRunRpcParams(competitorId: number, stageId: number, run: RunChange["run"]) {
+  return makeMap({ run: makeMap({ competitorid: competitorId, stageid: stageId, ...run }), op: SqlOperation.Insert });
+}
+
+/** Params of qxeventd's `updateCompetitor` inserting a competitor to the class. */
+export function insertCompetitorRpcParams(classId: number, competitor: RunChange["competitor"]) {
+  return makeMap({ competitor: makeMap({ classid: classId, ...competitor }), op: SqlOperation.Insert });
 }
 
 /** Params of qxeventd's `updateCompetitor` changing an existing competitor. */
