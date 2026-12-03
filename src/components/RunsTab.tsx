@@ -155,10 +155,10 @@ export default function RunsTab(props: {
           />
         </div>
 
-        {/* A change made in a replica would not get to the master DB in QuickEvent. */}
+        {/* In Replica mode qxeventd forwards the change to the master DB in QuickEvent. */}
         <RunDetailDialog
           eventId={props.eventId}
-          canEdit={props.eventRecord()?.db_mode === "Master"}
+          canEdit={["Master", "Replica"].includes(props.eventRecord()?.db_mode ?? "")}
           row={detailRun()}
           className={classDef()?.name}
           stageStart={stageStart()}

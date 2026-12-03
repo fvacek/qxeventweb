@@ -2,6 +2,7 @@ import { makeMap } from "libshv-js";
 import { formatStartTime } from "~/lib/runnerEntry";
 import { formatResultTime, isFinished, RUN_FLAGS, type RunFlag } from "~/lib/results";
 import type { RunRow } from "~/lib/runs";
+import { SqlOperation } from "~/schema/rpc-sql-schema";
 
 const COMPETITOR_FIELDS = ["lastname", "firstname", "registration"] as const;
 export type RunTextField = typeof COMPETITOR_FIELDS[number] | "siid" | "starttimems" | "finishtimems" | "timems";
@@ -141,7 +142,12 @@ export function applyRunEdit(row: RunRow, edit: RunEdit, stageStart: Date | unde
   return { row: edited, change, errors };
 }
 
-/** Params of qxeventd's `updateRun`. */
-export function runChangeRpcParams(runId: number, change: RunChange) {
-  return makeMap({ run_id: runId, run: makeMap(change.run), competitor: makeMap(change.competitor) });
+/** Params of qxeventd's `updateRun` changing an existing run. */
+export function updateRunRpcParams(runId: number, run: RunChange["run"]) {
+  return makeMap({ run_id: runId, run: makeMap(run), op: SqlOperation.Update });
+}
+
+/** Params of qxeventd's `updateCompetitor` changing an existing competitor. */
+export function updateCompetitorRpcParams(competitorId: number, competitor: RunChange["competitor"]) {
+  return makeMap({ competitor_id: competitorId, competitor: makeMap(competitor), op: SqlOperation.Update });
 }

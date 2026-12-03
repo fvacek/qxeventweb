@@ -84,7 +84,9 @@ export default function RunDetailDialog(props: {
     if (!row || !change || !canSave()) return;
     setSaving(true);
     try {
-      await api.updateRun(props.eventId, row.id, change);
+      // Two separate calls, when the second one fails, the dialog stays open and the save can be repeated.
+      if (!isRecordEmpty(change.competitor)) await api.updateCompetitor(props.eventId, row.competitor_id, change.competitor);
+      if (!isRecordEmpty(change.run)) await api.updateRun(props.eventId, row.id, change.run);
       showToast({ title: "Run updated" });
       // The run may be gone and another one opened meanwhile.
       if (props.row?.id === row.id) props.onClose();
@@ -129,7 +131,7 @@ export default function RunDetailDialog(props: {
 
               <Show when={!props.canEdit}>
                 <p class="text-sm text-muted-foreground">
-                  Read-only, runs can be edited here only when the event database mode is Master.
+                  Read-only, runs can be edited here only when the event database mode is Master or Replica.
                 </p>
               </Show>
 

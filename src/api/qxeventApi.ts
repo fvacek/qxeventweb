@@ -9,7 +9,7 @@ import { makeMapRecursive, rpcMapToObject } from "~/lib/utils";
 import { parseEventConfig, type EventConfig } from "~/lib/eventConfig";
 import { parseClassDefs, type ClassDef } from "~/lib/classDef";
 import { parseResultRows, rankResults, type ResultRow } from "~/lib/results";
-import { runChangeRpcParams, type RunChange } from "~/lib/runEdit";
+import { updateCompetitorRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
 import { parseRunRows, sortRuns, type RunRow } from "~/lib/runs";
 import { lateEntryRpcParams, parseRunnerEntryRows, parseRunnerRows, type LateEntry, type RunnerEntryRow } from "~/lib/runnerEntry";
 import {
@@ -93,9 +93,14 @@ export function useQxEventApi() {
     listClassRuns: async (eventId: number, classId: number, stage: number): Promise<RunRow[]> =>
       sortRuns(parseRunRows(await query(eventId, classRunsQuery(classId, stage)))),
 
-    /** Saves the changed run and competitor columns together, for organizers only and in Master DB mode only. */
-    updateRun: async (eventId: number, runId: number, change: RunChange): Promise<void> => {
-      await call(config.eventApiPath(eventId), "updateRun", runChangeRpcParams(runId, change));
+    /** Saves the changed run columns, at least one is required. For organizers only, in Master and Replica DB mode. */
+    updateRun: async (eventId: number, runId: number, run: RunChange["run"]): Promise<void> => {
+      await call(config.eventApiPath(eventId), "updateRun", updateRunRpcParams(runId, run));
+    },
+
+    /** Like `updateRun` for the competitor, the change shows in all the stages. */
+    updateCompetitor: async (eventId: number, competitorId: number, competitor: RunChange["competitor"]): Promise<void> => {
+      await call(config.eventApiPath(eventId), "updateCompetitor", updateCompetitorRpcParams(competitorId, competitor));
     },
 
     /** @param ownerId when set, only this user's late entries */

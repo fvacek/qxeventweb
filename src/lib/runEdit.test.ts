@@ -1,6 +1,6 @@
 import { toCpon } from "libshv-js";
 import { describe, expect, it } from "vitest";
-import { applyRunEdit, parseResultTime, parseTimeOfDay, runChangeRpcParams, type RunEdit } from "./runEdit";
+import { applyRunEdit, parseResultTime, parseTimeOfDay, updateCompetitorRpcParams, updateRunRpcParams, type RunEdit } from "./runEdit";
 import type { RunRow } from "./runs";
 
 const stageStart = new Date(2026, 5, 1, 10, 0, 0);
@@ -76,10 +76,12 @@ describe("applyRunEdit", () => {
   });
 });
 
-describe("runChangeRpcParams", () => {
+describe("updateRunRpcParams and updateCompetitorRpcParams", () => {
   it("sends cleared fields as null and omits the unchanged ones", () => {
-    const { change } = apply({ siid: "", finishtimems: "10:40:00" }, { mispunch: true });
-    expect(toCpon(runChangeRpcParams(1, change))).toBe(
-      '{"run_id":1,"run":{"siid":null,"finishtimems":2400000,"timems":2100000,"mispunch":true},"competitor":{}}');
+    const { change } = apply({ lastname: "Dvorak", registration: "", siid: "", finishtimems: "10:40:00" }, { mispunch: true });
+    expect(toCpon(updateRunRpcParams(1, change.run))).toBe(
+      '{"run_id":1,"run":{"siid":null,"finishtimems":2400000,"timems":2100000,"mispunch":true},"op":"Update"}');
+    expect(toCpon(updateCompetitorRpcParams(101, change.competitor))).toBe(
+      '{"competitor_id":101,"competitor":{"lastname":"Dvorak","registration":null},"op":"Update"}');
   });
 });
