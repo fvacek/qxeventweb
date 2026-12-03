@@ -1,6 +1,6 @@
 import { toCpon } from "libshv-js";
 import { describe, expect, it } from "vitest";
-import { applyRunEdit, insertCompetitorRpcParams, insertRunRpcParams, NEW_RUN_ROW, parseResultTime, parseTimeOfDay, updateCompetitorRpcParams, updateRunRpcParams, type RunEdit } from "./runEdit";
+import { applyRunEdit, deleteCompetitorRpcParams, deleteRunRpcParams, insertCompetitorRpcParams, insertRunRpcParams, NEW_RUN_ROW, parseResultTime, parseTimeOfDay, updateCompetitorRpcParams, updateRunRpcParams, type RunEdit } from "./runEdit";
 import type { RunRow } from "./runs";
 
 const stageStart = new Date(2026, 5, 1, 10, 0, 0);
@@ -101,5 +101,12 @@ describe("updateRunRpcParams and updateCompetitorRpcParams", () => {
       '{"run_id":1,"run":{"siid":null,"finishtimems":2400000,"timems":2100000,"mispunch":true},"op":"Update"}');
     expect(toCpon(updateCompetitorRpcParams(101, change.competitor))).toBe(
       '{"competitor_id":101,"competitor":{"lastname":"Dvorak","registration":null},"op":"Update"}');
+  });
+});
+
+describe("deleteRunRpcParams and deleteCompetitorRpcParams", () => {
+  it("sends the record ID only", () => {
+    expect(toCpon(deleteRunRpcParams(1))).toBe('{"run_id":1,"op":"Delete"}');
+    expect(toCpon(deleteCompetitorRpcParams(101))).toBe('{"competitor_id":101,"op":"Delete"}');
   });
 });

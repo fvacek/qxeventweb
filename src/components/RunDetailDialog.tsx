@@ -53,6 +53,7 @@ export default function RunDetailDialog(props: {
   const api = useQxEventApi();
   const [edit, setEdit] = createSignal<RunEdit>(NO_EDIT);
   const [saving, setSaving] = createSignal(false);
+  const [deleting, setDeleting] = createSignal(false);
 
   const [loadingRegistration, setLoadingRegistration] = createSignal(false);
   /** Competitor already created for the new run, set when the save failed after that. */
@@ -80,7 +81,7 @@ export default function RunDetailDialog(props: {
     const change = result()?.change;
     return change !== undefined && !(isRecordEmpty(change.run) && isRecordEmpty(change.competitor));
   };
-  const disabled = () => !props.canEdit || saving();
+  const disabled = () => !props.canEdit || saving() || deleting();
   const hasName = () => !!(result()?.row.lastname || result()?.row.firstname);
   const canSave = () => !disabled() && !loadingRegistration() && isChanged() && !hasErrors() && (!isNew() || hasName());
 
@@ -184,6 +185,28 @@ export default function RunDetailDialog(props: {
     }
   };
 
+  /** Deletes the competitor with their runs in all the stages, like QuickEvent does. */
+  const deleteCompetitor = async () => {
+    const row = props.row;
+    if (!row || disabled()) return;
+    const name = fullName(row.lastname, row.firstname) || "this competitor";
+    if (!confirm(`Are you sure you want to delete ${name} and their runs in all the stages?\n\nThis action cannot be undone.`)) return;
+    setDeleting(true);
+    try {
+      const runIds = await api.listCompetitorRunIds(props.eventId, row.competitor_id);
+      // The shown run is the last one, the dialog closes when it is gone and the delete could not be repeated.
+      for (const runId of [...runIds.filter(id => id !== row.id), row.id]) await api.deleteRun(props.eventId, runId);
+      await api.deleteCompetitor(props.eventId, row.competitor_id);
+      showToast({ title: "Competitor deleted" });
+      // Another run may be opened meanwhile.
+      if (props.row?.id === row.id) props.onClose();
+    } catch (error) {
+      showToast({ title: "Delete competitor error", description: `Some of their runs may be already deleted. ${errorMessage(error)}`, variant: "destructive" });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const Field = (p: { field: RunTextField; label: string; placeholder?: string; disabled?: boolean }) => {
     const text = () => {
       const edited = edit().text[p.field];
@@ -278,6 +301,11 @@ export default function RunDetailDialog(props: {
 
               <DialogFooter>
                 <Button variant="outline" onClick={props.onClose} disabled={isNew() && saving()}>{props.canEdit ? "Cancel" : "Close"}</Button>
+                <Show when={props.canEdit && !isNew()}>
+                  <Button variant="destructive" onClick={deleteCompetitor} disabled={disabled()}>
+                    {deleting() ? "Deleting..." : "Delete"}
+                  </Button>
+                </Show>
                 <Show when={props.canEdit}>
                   <Button type="submit" disabled={!canSave()}>{saving() ? "Saving..." : "Save"}</Button>
                 </Show>

@@ -9,7 +9,7 @@ import { makeMapRecursive, rpcMapToObject } from "~/lib/utils";
 import { parseEventConfig, type EventConfig } from "~/lib/eventConfig";
 import { parseClassDefs, type ClassDef } from "~/lib/classDef";
 import { optionalNumber, parseResultRows, rankResults, type ResultRow } from "~/lib/results";
-import { insertCompetitorRpcParams, insertRunRpcParams, updateCompetitorRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
+import { deleteCompetitorRpcParams, deleteRunRpcParams, insertCompetitorRpcParams, insertRunRpcParams, updateCompetitorRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
 import { parseRunRows, sortRuns, type RunRow } from "~/lib/runs";
 import { lateEntryRpcParams, parseRunnerEntryRows, parseRunnerRows, type LateEntry, type RunnerEntryRow } from "~/lib/runnerEntry";
 import {
@@ -24,7 +24,7 @@ import {
   type EventRecord,
   type EventTableRecord,
 } from "~/schema/event-record-schema";
-import { CONFIG_QUERY, classRunsQuery, classesQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery } from "./sql";
+import { CONFIG_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery } from "./sql";
 
 export type Registration = { firstname?: string; lastname?: string; siid?: number };
 
@@ -112,6 +112,21 @@ export function useQxEventApi() {
     /** Adds a run of the competitor in the stage, @returns its ID */
     insertRun: async (eventId: number, competitorId: number, stageId: number, run: RunChange["run"]): Promise<number> =>
       parse(number(), await call(config.eventApiPath(eventId), "updateRun", insertRunRpcParams(competitorId, stageId, run))),
+
+    /** IDs of the competitor's runs in all the stages. */
+    listCompetitorRunIds: async (eventId: number, competitorId: number): Promise<number[]> => {
+      const table = createSqlTable(await query(eventId, competitorRunIdsQuery(competitorId)));
+      return Array.from({ length: table.rowCount() }, (_, i) => parse(number(), table.get(i, "id")));
+    },
+
+    deleteRun: async (eventId: number, runId: number): Promise<void> => {
+      await call(config.eventApiPath(eventId), "updateRun", deleteRunRpcParams(runId));
+    },
+
+    /** Fails when the competitor still has a run, all of them have to be deleted first. */
+    deleteCompetitor: async (eventId: number, competitorId: number): Promise<void> => {
+      await call(config.eventApiPath(eventId), "updateCompetitor", deleteCompetitorRpcParams(competitorId));
+    },
 
     /** @param ownerId when set, only this user's late entries */
     listLateEntries: async (eventId: number, stage: number, ownerId: string | undefined): Promise<RunnerEntryRow[]> =>

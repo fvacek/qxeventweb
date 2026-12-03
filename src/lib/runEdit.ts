@@ -171,3 +171,13 @@ export function insertCompetitorRpcParams(classId: number, competitor: RunChange
 export function updateCompetitorRpcParams(competitorId: number, competitor: RunChange["competitor"]) {
   return makeMap({ competitor_id: competitorId, competitor: makeMap(competitor), op: SqlOperation.Update });
 }
+
+/** Params of qxeventd's `updateRun` deleting a run. */
+export function deleteRunRpcParams(runId: number) {
+  return makeMap({ run_id: runId, op: SqlOperation.Delete });
+}
+
+/** Params of qxeventd's `updateCompetitor` deleting a competitor. */
+export function deleteCompetitorRpcParams(competitorId: number) {
+  return makeMap({ competitor_id: competitorId, op: SqlOperation.Delete });
+}

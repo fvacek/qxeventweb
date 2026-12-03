@@ -93,6 +93,11 @@ export function classRunsQuery(classId: number, stage: number): string {
       AND competitors.classid = ${sqlInt(classId)}`;
 }
 
+/** IDs of the competitor's runs in all the stages. */
+export function competitorRunIdsQuery(competitorId: number): string {
+  return `SELECT id FROM runs WHERE competitorid = ${sqlInt(competitorId)} ORDER BY stageid, id`;
+}
+
 export function registrationQuery(registration: string): string {
   return `SELECT * FROM registrations WHERE registrations.registration = ${sqlQuotedString(registration)}`;
 }
