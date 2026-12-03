@@ -1,15 +1,16 @@
 import { createSignal, createMemo, Show } from "solid-js";
 
 import { Button } from "~/components/ui/button";
-import { Table, type TableColumn } from "~/components/ui/table";
+import { Table, type TableColumn, type TableProps } from "~/components/ui/table";
 import { showToast } from "~/components/ui/toast";
 import { ClassSelector } from "~/components/ClassSelector";
+import { createFreeStartGaps } from "~/components/freeStartGaps";
 import { runTableColumns } from "~/components/runTableColumns";
 import LateEntryDialog, { createLateEntryDialogController } from "~/components/LateEntryDialog";
 import { useWsClient } from "~/context/WsClient";
 import { useAuth } from "~/context/AuthContext";
 import { useQxEventApi } from "~/api/qxeventApi";
-import { applyRecChngToRuns, compareOptional, type RunnerEntryRow } from "~/lib/runnerEntry";
+import { applyRecChngToRuns, compareOptional, effectiveStartTime, sortByStartTime, type RunnerEntryRow } from "~/lib/runnerEntry";
 import type { ClassDef } from "~/lib/classDef";
 import { num } from "~/lib/recChng";
 import { createDebounced, createLiveRows, errorMessage } from "~/lib/reactive";
@@ -68,6 +69,7 @@ function RunsTable(props: {
   canEdit: (row: RunnerEntryRow) => boolean;
   onEditRun: (row: RunnerEntryRow) => void;
   showActions: () => boolean;
+  renderGap: TableProps["renderGap"];
 }) {
   const columns = createMemo(() => createRunColumns({
     stageStart: props.stageStart,
@@ -86,7 +88,7 @@ function RunsTable(props: {
         variant="striped"
         sortable={true}
         globalFilter={true}
-
+        renderGap={props.renderGap}
       />
     </div>
   );
@@ -137,6 +139,16 @@ const StartTab = (props: {
     updateErrorTitle: "Update run error",
   });
 
+  // Live changes and pending late entries move the start times, so the loaded order is not enough.
+  const sortedRows = createMemo(() => sortByStartTime(rows()));
+
+  const renderFreeStarts = createFreeStartGaps<RunnerEntryRow>({
+    classDef,
+    slotRows: rows,
+    startTime: effectiveStartTime,
+    stageStart: lateEntryDialog.stageStart,
+  });
+
   // A new competitor's runs arrive as separate inserts followed by updates (e.g. siId),
   // so the reload waits for them; further inserts postpone it again.
   const scheduleReload = createDebounced(runs.reload, NEW_COMPETITOR_RELOAD_DELAY_MS);
@@ -164,11 +176,12 @@ const StartTab = (props: {
         </div>
         <RunsTable
           stageStart={lateEntryDialog.stageStart}
-          rows={rows}
+          rows={sortedRows}
           loading={runs.loading}
           canEdit={lateEntryDialog.canEdit}
           onEditRun={lateEntryDialog.openEditDialog}
           showActions={() => !!user()?.email}
+          renderGap={renderFreeStarts}
         />
 
         <LateEntryDialog controller={lateEntryDialog} />

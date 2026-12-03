@@ -240,6 +240,12 @@ export function compareOptional<V extends string | number>(a: V | undefined, b: 
   return typeof a === "string" ? a.localeCompare(b as string) : (a as number) - (b as number);
 }
 
+/** Sorts by the shown start time, rows without one last. */
+export function sortByStartTime(rows: RunnerEntryRow[]): RunnerEntryRow[] {
+  return [...rows].sort((a, b) =>
+    compareOptional(effectiveStartTime(a), effectiveStartTime(b)) || compareOptional(a.run?.run_id, b.run?.run_id));
+}
+
 export function parseRunnerRows(result: RpcValue): RunnerEntryRow[] {
   return parseSqlRows(result).flatMap(row => {
     const run = runInfoFromSqlRow(row);

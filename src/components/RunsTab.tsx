@@ -2,8 +2,9 @@ import { createEffect, createMemo, createSignal } from "solid-js";
 import { useWsClient } from "~/context/WsClient";
 import { useQxEventApi } from "~/api/qxeventApi";
 import { Button } from "~/components/ui/button";
-import { Table, type SortState, type TableColumn } from "~/components/ui/table";
+import { Table, type TableColumn } from "~/components/ui/table";
 import { ClassSelector } from "~/components/ClassSelector";
+import { createFreeStartGaps } from "~/components/freeStartGaps";
 import RunDetailDialog from "~/components/RunDetailDialog";
 import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import { freeStartSlots, type ClassDef } from "~/lib/classDef";
@@ -11,7 +12,7 @@ import { createDebounced, createLiveRows } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { formatResultTime, isFinished, runStatus } from "~/lib/results";
 import type { NewRunTarget } from "~/lib/runEdit";
-import { applyRecChngToRuns, slotsBetweenRuns, type RunRow } from "~/lib/runs";
+import { applyRecChngToRuns, type RunRow } from "~/lib/runs";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { EventRecord } from "~/schema/event-record-schema";
 import type { RecChng } from "~/schema/rpc-sql-schema";
@@ -84,28 +85,13 @@ export default function RunsTab(props: {
     return freeStartSlots(cd, runs().filter(r => r.isrunning && r.id !== id).map(r => r.starttimems));
   });
 
-  /** Free start slots marked in the table, a not running competitor does not hold a slot. */
-  const freeSlots = createMemo(() => {
-    const cd = classDef();
-    return cd ? freeStartSlots(cd, runs().filter(r => r.isrunning).map(r => r.starttimems)) : [];
+  const renderFreeStarts = createFreeStartGaps<RunRow>({
+    classDef,
+    // A not running competitor does not hold a slot.
+    slotRows: () => runs().filter(r => r.isrunning),
+    startTime: row => row.starttimems,
+    stageStart,
   });
-
-  /** Marks the free start slots between two rows, only when the table is sorted by start, as it is by default. */
-  const renderFreeSlots = (prev: RunRow | undefined, next: RunRow | undefined, sort: SortState | null) => {
-    if (sort && sort.column !== "starttimems") return undefined;
-    const slots = sort?.direction === "desc"
-      ? slotsBetweenRuns(freeSlots(), next, prev)
-      : slotsBetweenRuns(freeSlots(), prev, next);
-    if (slots.length === 0) return undefined;
-    const time = (slot: number) => formatStartTime(slot, stageStart());
-    return (
-      <div class="border-l-4 border-highlight pl-2 text-xs font-medium text-highlight">
-        {slots.length === 1
-          ? `Free start ${time(slots[0])}`
-          : `${slots.length} free starts ${time(slots[0])} – ${time(slots[slots.length - 1])}`}
-      </div>
-    );
-  };
 
   const runTime = (row: RunRow) => isFinished(row) ? row.timems : undefined;
 
@@ -218,7 +204,7 @@ export default function RunsTab(props: {
             sortable={true}
             globalFilter={true}
             onRowClick={(row: RunRow) => setDetailRunId(row.id)}
-            renderGap={renderFreeSlots}
+            renderGap={renderFreeStarts}
           />
         </div>
 

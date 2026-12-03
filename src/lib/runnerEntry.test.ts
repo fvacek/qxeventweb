@@ -10,6 +10,7 @@ import {
   runInfoFromSqlRow,
   type QxChange,
   type RunnerEntryRow,
+  sortByStartTime,
 } from "./runnerEntry";
 
 const FIELDS = [
@@ -176,5 +177,18 @@ describe("RecChngSchema", () => {
     expect(parse(RecChngSchema, { table: "runs", id: 1, op: "Update" }).id).toBe(1);
     const recchng = { table: "config", id: "event.currentStageId", op: "Update", record: { cvalue: "2" } };
     expect(parse(RecChngSchema, recchng).id).toBe("event.currentStageId");
+  });
+});
+
+describe("sortByStartTime", () => {
+  it("sorts by the changed start time, rows without one last", () => {
+    const row = (run_id: number, starttimems?: number, changed?: number) => ({
+      class_name: "H21",
+      run: { run_id, competitor_id: run_id, starttimems },
+      change: changed === undefined ? undefined
+        : { id: run_id, status: "Pending", paid: false, lateEntry: { kind: {}, starttimems: changed } },
+    });
+    const sorted = sortByStartTime([row(1), row(2, 1000, 5000), row(3, 3000), row(4, 2000)]);
+    expect(sorted.map(r => r.run?.run_id)).toEqual([4, 3, 2, 1]);
   });
 });

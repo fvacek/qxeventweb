@@ -49,8 +49,13 @@ export function applyRecChngToRuns(
  * Free start slots between two adjacent rows sorted by start time, runs without one last. `earlier` is missing
  * before the first row, `later` after the last one. A free slot equal to a row's start (of a not running run) follows that row.
  */
-export function slotsBetweenRuns(slots: number[], earlier: RunRow | undefined, later: RunRow | undefined): number[] {
-  const from = earlier ? earlier.starttimems ?? Infinity : -Infinity;
-  const to = later?.starttimems ?? Infinity;
+export function slotsBetweenRuns<R>(
+  slots: number[],
+  earlier: R | undefined,
+  later: R | undefined,
+  startTime: (row: R) => number | undefined,
+): number[] {
+  const from = earlier ? startTime(earlier) ?? Infinity : -Infinity;
+  const to = (later && startTime(later)) ?? Infinity;
   return slots.filter(slot => slot >= from && slot < to);
 }

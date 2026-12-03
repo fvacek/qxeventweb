@@ -58,7 +58,7 @@ describe("slotsBetweenRuns", () => {
   it("assigns every free slot to exactly one gap", () => {
     const slots = [500, 1000, 1500, 1800, 4000];
     const sorted = rows();
-    const gaps = [...sorted, undefined].map((later, i) => slotsBetweenRuns(slots, sorted[i - 1], later));
+    const gaps = [...sorted, undefined].map((later, i) => slotsBetweenRuns(slots, sorted[i - 1], later, r => r.starttimems));
     expect(gaps).toEqual([[500], [1000, 1500, 1800], [], [4000], []]);
   });
 });
