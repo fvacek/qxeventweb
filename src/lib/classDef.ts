@@ -21,3 +21,11 @@ export function parseClassDefs(result: RpcValue): ClassDef[] {
     mapCount: Number(table.get(i, "mapCount")),
   }));
 }
+
+/** Start slots of the class not taken by the given start times, in msec since the stage start; none without a start interval. */
+export function freeStartSlots(classDef: ClassDef, takenStartTimes: (number | undefined)[]): number[] {
+  if (!classDef.interval) return [];
+  const taken = new Set(takenStartTimes);
+  return Array.from({ length: classDef.mapCount }, (_, i) => (classDef.start + i * classDef.interval) * 60 * 1000)
+    .filter(slot => !taken.has(slot));
+}

@@ -6,7 +6,7 @@ import { Table, type TableColumn } from "~/components/ui/table";
 import { ClassSelector } from "~/components/ClassSelector";
 import RunDetailDialog from "~/components/RunDetailDialog";
 import { ResultStatusBadge } from "~/components/ResultStatusBadge";
-import type { ClassDef } from "~/lib/classDef";
+import { freeStartSlots, type ClassDef } from "~/lib/classDef";
 import { createDebounced, createLiveRows } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { formatResultTime, isFinished, runStatus } from "~/lib/results";
@@ -72,6 +72,17 @@ export default function RunsTab(props: {
     const stage = newRun()?.stageId ?? workingStage();
     return stage === undefined ? undefined : props.eventConfig().stages[stage - 1]?.stageStart;
   };
+
+  /** Start times offered in the dialog, undefined when the class has no start interval. */
+  const startSlots = createMemo(() => {
+    const cd = classDef();
+    if (!cd?.interval) return undefined;
+    // The loaded class or stage may have changed since the new entry was opened.
+    const target = newRun();
+    if (target && (target.classId !== cd.id || target.stageId !== workingStage())) return undefined;
+    const id = detailRunId();
+    return freeStartSlots(cd, runs().filter(r => r.isrunning && r.id !== id).map(r => r.starttimems));
+  });
 
   const runTime = (row: RunRow) => isFinished(row) ? row.timems : undefined;
 
@@ -194,6 +205,7 @@ export default function RunsTab(props: {
           newRun={newRun()}
           className={newRun()?.className ?? classDef()?.name}
           stageStart={stageStart()}
+          startSlots={startSlots()}
           onClose={() => {
             setDetailRunId(undefined);
             setNewRun(undefined);

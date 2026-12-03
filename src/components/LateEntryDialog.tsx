@@ -17,7 +17,7 @@ import { SwitchField } from "~/components/ui/switch";
 import { showToast } from "~/components/ui/toast";
 import { useQxEventApi } from "~/api/qxeventApi";
 import { useAuth } from "~/context/AuthContext";
-import type { ClassDef } from "~/lib/classDef";
+import { freeStartSlots, type ClassDef } from "~/lib/classDef";
 import { errorMessage } from "~/lib/reactive";
 import {
   canEditLateEntry,
@@ -95,22 +95,10 @@ export function createLateEntryDialogController(args: {
 
   const possibleStartTimes = () => {
     const form = draft();
-    const startSlots: number[] = [];
     // Free start slots of the class, only known when the class and its rows are given.
     const cd = args.classDef?.();
-    if (cd?.interval && args.classRows) {
-      const isFormRun = (row: RunnerEntryRow) => form?.run !== undefined && row.run?.run_id === form.run.run_id;
-      const startTimes = new Set(
-        args.classRows()
-          .filter(row => !isFormRun(row))
-          .map(effectiveStartTime)
-          .filter((starttimems): starttimems is number => starttimems !== undefined),
-      );
-      for (let i = 0; i < cd.mapCount; i++) {
-        const startTime = (cd.start + i * cd.interval) * 60 * 1000;
-        if (!startTimes.has(startTime)) startSlots.push(startTime);
-      }
-    }
+    const otherRows = args.classRows?.().filter(row => form?.run === undefined || row.run?.run_id !== form.run.run_id);
+    const startSlots = cd && otherRows ? freeStartSlots(cd, otherRows.map(effectiveStartTime)) : [];
     // Always offer the entry's own original and edited start times, even if off-grid.
     for (const own of [form?.run?.starttimems, form?.edit?.starttimems]) {
       if (own !== undefined && !startSlots.includes(own)) startSlots.push(own);

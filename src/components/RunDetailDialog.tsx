@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show, type JSX } from "solid-js";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -12,7 +12,7 @@ import { showToast } from "~/components/ui/toast";
 import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import { useQxEventApi } from "~/api/qxeventApi";
 import { errorMessage } from "~/lib/reactive";
-import { fullName } from "~/lib/runnerEntry";
+import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { runStatus } from "~/lib/results";
 import { applyRunEdit, NEW_RUN_ROW, RUN_EDIT_FLAGS, runFieldText, type NewRunTarget, type RunEdit, type RunEditFlag, type RunTextField } from "~/lib/runEdit";
 import type { RunRow } from "~/lib/runs";
@@ -47,6 +47,8 @@ export default function RunDetailDialog(props: {
   newRun?: NewRunTarget;
   className: string | undefined;
   stageStart: Date | undefined;
+  /** Free start times of the class in msec since the stage start, the start is typed in when undefined. */
+  startSlots: number[] | undefined;
   canEdit: boolean;
   onClose: () => void;
 }) {
@@ -207,17 +209,18 @@ export default function RunDetailDialog(props: {
     }
   };
 
+  const fieldText = (field: RunTextField) => {
+    const edited = edit().text[field];
+    if (edited !== undefined) return edited;
+    // The edited row, so the computed run time is shown.
+    const row = result()?.row;
+    return row ? runFieldText(row, field, props.stageStart) : "";
+  };
+
   const Field = (p: { field: RunTextField; label: string; placeholder?: string; disabled?: boolean }) => {
-    const text = () => {
-      const edited = edit().text[p.field];
-      if (edited !== undefined) return edited;
-      // The edited row, so the computed run time is shown.
-      const row = result()?.row;
-      return row ? runFieldText(row, p.field, props.stageStart) : "";
-    };
     return (
       <TextField
-        value={text()}
+        value={fieldText(p.field)}
         onChange={(value: string) => setText(p.field, value)}
         disabled={disabled() || p.disabled}
         validationState={result()?.errors[p.field] ? "invalid" : "valid"}
@@ -226,6 +229,34 @@ export default function RunDetailDialog(props: {
         <TextFieldInput placeholder={p.placeholder} autocomplete="off" />
         <TextFieldErrorMessage>{result()?.errors[p.field]}</TextFieldErrorMessage>
       </TextField>
+    );
+  };
+
+  /** Texts of the offered start times, the run's own original and edited ones are always there, even if off-grid. */
+  const startOptions = createMemo(() => {
+    const times = [...props.startSlots ?? [], shownRow()?.starttimems, result()?.row.starttimems]
+      .filter(time => time !== undefined)
+      .sort(compareOptional);
+    return [...new Set(times.map(time => formatStartTime(time, props.stageStart)))].filter(text => text);
+  });
+
+  const StartSelect = () => {
+    const id = createUniqueId();
+    return (
+      <div class="flex flex-col gap-1">
+        <label for={id} class="text-sm font-medium leading-none">Start</label>
+        <select
+          id={id}
+          class="h-10 w-full rounded-md border border-border bg-input px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+          onChange={(e) => setText("starttimems", e.currentTarget.value)}
+          disabled={disabled() || !props.stageStart}
+        >
+          <option value="" selected={fieldText("starttimems") === ""}>—</option>
+          <For each={startOptions()}>
+            {(text) => <option value={text} selected={fieldText("starttimems") === text}>{text}</option>}
+          </For>
+        </select>
+      </div>
     );
   };
 
@@ -265,7 +296,12 @@ export default function RunDetailDialog(props: {
                   <Field field="registration" label="Registration" />
                 </Show>
                 <Field field="siid" label="SI" />
-                <Field field="starttimems" label="Start" placeholder="hh:mm:ss" disabled={!props.stageStart} />
+                <Show
+                  when={props.startSlots}
+                  fallback={<Field field="starttimems" label="Start" placeholder="hh:mm:ss" disabled={!props.stageStart} />}
+                >
+                  <StartSelect />
+                </Show>
                 <Field field="finishtimems" label="Finish" placeholder="hh:mm:ss" disabled={!props.stageStart} />
                 <Field field="timems" label="Time" placeholder="m:ss" />
               </div>
