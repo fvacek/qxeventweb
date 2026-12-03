@@ -114,9 +114,9 @@ export function useQxEventApi() {
       parse(number(), await call(config.eventApiPath(eventId), "updateRun", insertRunRpcParams(competitorId, stageId, run))),
 
     /** SI numbers in the event's table of rented cards. */
-    listRentedCards: async (eventId: number): Promise<Set<number>> => {
+    listRentedCards: async (eventId: number): Promise<number[]> => {
       const table = createSqlTable(await query(eventId, RENTED_CARDS_QUERY));
-      return new Set(Array.from({ length: table.rowCount() }, (_, i) => parse(number(), table.get(i, "siid"))));
+      return Array.from({ length: table.rowCount() }, (_, i) => parse(number(), table.get(i, "siid")));
     },
 
     /** IDs of the competitor's runs in all the stages. */

@@ -3,17 +3,18 @@ import { useWsClient } from "~/context/WsClient";
 import { useQxEventApi } from "~/api/qxeventApi";
 import { Button } from "~/components/ui/button";
 import { Table, type TableColumn } from "~/components/ui/table";
+import { showToast } from "~/components/ui/toast";
 import { ClassSelector } from "~/components/ClassSelector";
 import { createFreeStartGaps } from "~/components/freeStartGaps";
 import RunDetailDialog from "~/components/RunDetailDialog";
 import { createStartTimeDrag } from "~/components/startTimeDrag";
 import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import { freeStartSlots, type ClassDef } from "~/lib/classDef";
-import { createDebounced, createLiveRows } from "~/lib/reactive";
+import { createDebounced, createLiveRows, errorMessage } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { formatResultTime, isFinished, runStatus } from "~/lib/results";
 import type { NewRunTarget } from "~/lib/runEdit";
-import { applyRecChngToRuns, CARD_FLAGS, type CardFlag, type RunRow } from "~/lib/runs";
+import { applyRecChngToRuns, type RunRow } from "~/lib/runs";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { EventRecord } from "~/schema/event-record-schema";
 import type { RecChng } from "~/schema/rpc-sql-schema";
@@ -21,14 +22,6 @@ import type { Listen } from "~/lib/emitter";
 
 // A new competitor's runs arrive as separate inserts, so the reload waits for them.
 const RUNS_RELOAD_DELAY_MS = 500;
-
-const CARD_FLAG_BADGES: Record<CardFlag, { label: string; class: string }> = {
-  cardlent: { label: "REN", class: "status-warn" },
-  cardreturned: { label: "RET", class: "status-ok" },
-};
-
-/** Rented cards still to be returned sort first, then the returned ones, runs without a card flag last. */
-const cardFlagsOrder = (row: RunRow) => row.cardreturned ? 1 : row.cardlent ? 0 : undefined;
 
 export default function RunsTab(props: {
   eventId: number;
@@ -56,6 +49,23 @@ export default function RunsTab(props: {
   });
   const runs = live.rows;
 
+  const rented = createLiveRows({
+    args: () => status() === "Connected" ? { eventId: props.eventId } : undefined,
+    load: ({ eventId }) => api.listRentedCards(eventId),
+    onError: error => showToast({ title: "Load rented cards error", description: errorMessage(error), variant: "destructive" }),
+  });
+  const rentedCards = createMemo(() => new Set(rented.rows()));
+  const inRentTable = (row: RunRow) => row.siid !== undefined && rentedCards().has(row.siid);
+
+  const cardBadges = (row: RunRow) => [
+    { shown: row.cardlent, label: "REN", title: "Rented (or rent requested)", class: "status-warn" },
+    { shown: inRentTable(row), label: "CT", title: "Card in rent table", class: "status-warn" },
+    { shown: row.cardreturned, label: "RET", title: "Returned", class: "status-ok" },
+  ].filter(badge => badge.shown);
+
+  /** Rented cards still to be returned sort first, then the returned ones, runs without a card flag last. */
+  const cardFlagsOrder = (row: RunRow) => row.cardreturned ? 1 : row.cardlent || inRentTable(row) ? 0 : undefined;
+
   // Only the ID is kept, so the open dialog follows the live changes of its run.
   const [detailRunId, setDetailRunId] = createSignal<number | undefined>(undefined);
   const detailRun = createMemo(() => {
@@ -76,6 +86,7 @@ export default function RunsTab(props: {
     const cd = classDef();
     const stageId = workingStage();
     if (cd && stageId !== undefined) setNewRun({ classId: cd.id, className: cd.name, stageId, stageCount: props.eventConfig().stageCount });
+    rented.reload();
   };
 
   const stageStart = () => {
@@ -168,17 +179,17 @@ export default function RunsTab(props: {
       header: "Card flags",
       cell: (row) => (
         <div class="flex gap-1">
-          <For each={CARD_FLAGS.filter(flag => row[flag])}>
-            {(flag) => (
-              <span class={`rounded px-1 text-xs font-semibold ${CARD_FLAG_BADGES[flag].class}`}>
-                {CARD_FLAG_BADGES[flag].label}
+          <For each={cardBadges(row)}>
+            {(badge) => (
+              <span class={`rounded px-1 text-xs font-semibold ${badge.class}`} title={badge.title}>
+                {badge.label}
               </span>
             )}
           </For>
         </div>
       ),
       sortFn: (a, b) => compareOptional(cardFlagsOrder(a), cardFlagsOrder(b)),
-      width: "110px",
+      width: "130px",
     },
     {
       key: "finishtimems",
@@ -208,6 +219,7 @@ export default function RunsTab(props: {
   const scheduleReload = createDebounced(live.reload, RUNS_RELOAD_DELAY_MS);
 
   props.onRecchng(recchng => {
+    if (recchng.table.toLowerCase() === "lentcards") rented.reload();
     const { rows, reload } = applyRecChngToRuns(runs(), recchng, workingStage(), classId());
     live.setRows(rows);
     if (reload) scheduleReload();
@@ -229,7 +241,10 @@ export default function RunsTab(props: {
             </Button>
             <Button
               variant="outline"
-              onClick={live.reload}
+              onClick={() => {
+                live.reload();
+                rented.reload();
+              }}
               disabled={live.loading() || classId() === undefined || status() !== "Connected"}
             >
               {live.loading() ? "Loading..." : "Refresh"}
@@ -252,7 +267,11 @@ export default function RunsTab(props: {
             variant="striped"
             sortable={true}
             globalFilter={true}
-            onRowClick={(row: RunRow) => setDetailRunId(row.id)}
+            onRowClick={(row: RunRow) => {
+              setDetailRunId(row.id);
+              // Changes of the rent table may come without recchng.
+              rented.reload();
+            }}
             rowProps={(row: RunRow) => startDrag.dropProps({ runId: row.id })}
             renderGap={renderFreeStarts}
           />
@@ -266,6 +285,7 @@ export default function RunsTab(props: {
           className={newRun()?.className ?? classDef()?.name}
           stageStart={stageStart()}
           startSlots={startSlots()}
+          rentedCards={rentedCards()}
           onClose={() => {
             setDetailRunId(undefined);
             setNewRun(undefined);

@@ -51,6 +51,8 @@ export default function RunDetailDialog(props: {
   stageStart: Date | undefined;
   /** Free start times of the class in msec since the stage start, the start is typed in when undefined. */
   startSlots: number[] | undefined;
+  /** SI numbers in the event's table of rented cards. */
+  rentedCards: Set<number>;
   canEdit: boolean;
   onClose: () => void;
 }) {
@@ -58,16 +60,6 @@ export default function RunDetailDialog(props: {
   const [edit, setEdit] = createSignal<RunEdit>(NO_EDIT);
   const [saving, setSaving] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
-
-  /** Loaded on every opening, so the rent status follows also the SI being edited. */
-  const [rentedCards, setRentedCards] = createSignal<Set<number>>(new Set());
-  const loadRentedCards = async () => {
-    try {
-      setRentedCards(await api.listRentedCards(props.eventId));
-    } catch (error) {
-      showToast({ title: "Load rented cards error", description: errorMessage(error), variant: "destructive" });
-    }
-  };
 
   const [loadingRegistration, setLoadingRegistration] = createSignal(false);
   /** Competitor already created for the new run, set when the save failed after that. */
@@ -84,16 +76,16 @@ export default function RunDetailDialog(props: {
     setEdit(NO_EDIT);
     createdCompetitorId = undefined;
     createdRunIds.clear();
-    void loadRentedCards();
   }));
 
   const result = createMemo(() => {
     const row = shownRow();
     return row && applyRunEdit(row, edit(), props.stageStart);
   });
+  /** Follows also the SI being edited. */
   const inRentTable = () => {
     const siid = result()?.row.siid;
-    return siid !== undefined && rentedCards().has(siid);
+    return siid !== undefined && props.rentedCards.has(siid);
   };
   const hasErrors = () => Object.keys(result()?.errors ?? {}).length > 0;
   const isChanged = () => {
