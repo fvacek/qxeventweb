@@ -7,15 +7,19 @@ import { SqlOperation } from "~/schema/rpc-sql-schema";
 const COMPETITOR_FIELDS = ["lastname", "firstname", "registration"] as const;
 export type RunTextField = typeof COMPETITOR_FIELDS[number] | "siid" | "starttimems" | "finishtimems" | "timems";
 
+/** Flags editable in the run dialog, `isrunning` doesn't affect the result status like the others. */
+export const RUN_EDIT_FLAGS = ["isrunning", ...RUN_FLAGS] as const;
+export type RunEditFlag = "isrunning" | RunFlag;
+
 /** Values edited in the run dialog, a field not edited yet is missing. */
 export type RunEdit = {
   text: Partial<Record<RunTextField, string>>;
-  flags: Partial<Record<RunFlag, boolean>>;
+  flags: Partial<Record<RunEditFlag, boolean>>;
 };
 
 /** Changed columns only; a present key with undefined clears the value, undefined is the null of SHV RPC. */
 export type RunChange = {
-  run: Partial<Record<"siid" | "starttimems" | "finishtimems" | "timems", number | undefined> & Record<RunFlag, boolean>>;
+  run: Partial<Record<"siid" | "starttimems" | "finishtimems" | "timems", number | undefined> & Record<RunEditFlag, boolean>>;
   competitor: Partial<Record<typeof COMPETITOR_FIELDS[number], string | undefined>>;
 };
 
@@ -138,7 +142,7 @@ export function applyRunEdit(row: RunRow, edit: RunEdit, stageStart: Date | unde
     }
   }
 
-  for (const flag of RUN_FLAGS) {
+  for (const flag of RUN_EDIT_FLAGS) {
     const value = edit.flags[flag];
     if (value === undefined || value === (row[flag] ?? false)) continue;
     edited[flag] = value;

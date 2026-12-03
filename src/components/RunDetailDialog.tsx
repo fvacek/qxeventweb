@@ -13,12 +13,13 @@ import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import { useQxEventApi } from "~/api/qxeventApi";
 import { errorMessage } from "~/lib/reactive";
 import { fullName } from "~/lib/runnerEntry";
-import { RUN_FLAGS, runStatus, type RunFlag } from "~/lib/results";
-import { applyRunEdit, NEW_RUN_ROW, runFieldText, type NewRunTarget, type RunEdit, type RunTextField } from "~/lib/runEdit";
+import { runStatus } from "~/lib/results";
+import { applyRunEdit, NEW_RUN_ROW, RUN_EDIT_FLAGS, runFieldText, type NewRunTarget, type RunEdit, type RunEditFlag, type RunTextField } from "~/lib/runEdit";
 import type { RunRow } from "~/lib/runs";
 import { isRecordEmpty } from "~/lib/utils";
 
-const FLAG_LABELS: Record<RunFlag, string> = {
+const FLAG_LABELS: Record<RunEditFlag, string> = {
+  isrunning: "Running",
   disqualifiedbyorganizer: "Disqualified by organizer",
   mispunch: "Mispunch",
   badcheck: "Bad check",
@@ -89,7 +90,7 @@ export default function RunDetailDialog(props: {
     if (field === "starttimems" || field === "finishtimems") delete text.timems;
     return { ...prev, text };
   });
-  const setFlag = (flag: RunFlag, value: boolean) =>
+  const setFlag = (flag: RunEditFlag, value: boolean) =>
     setEdit(prev => ({ ...prev, flags: { ...prev.flags, [flag]: value } }));
 
   const registrationText = () => edit().text.registration?.trim().toUpperCase() ?? "";
@@ -248,7 +249,7 @@ export default function RunDetailDialog(props: {
 
               <fieldset class="grid grid-cols-2 gap-2 text-sm" disabled={disabled()}>
                 <legend class="mb-2 font-medium">Flags</legend>
-                <For each={RUN_FLAGS}>
+                <For each={RUN_EDIT_FLAGS}>
                   {(flag) => (
                     <label class="flex items-center gap-2">
                       <input
@@ -270,7 +271,6 @@ export default function RunDetailDialog(props: {
                 </DetailItem>
                 <DetailItem label="Class">{props.className || "—"}</DetailItem>
                 <Show when={!isNew()}>
-                  <DetailItem label="Running">{row().isrunning ? "Yes" : "No"}</DetailItem>
                   <DetailItem label="Run ID">{row().id}</DetailItem>
                   <DetailItem label="Competitor ID">{row().competitor_id}</DetailItem>
                 </Show>

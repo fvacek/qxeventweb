@@ -70,6 +70,14 @@ describe("applyRunEdit", () => {
     expect(apply({ finishtimems: "10:40:00", timems: "30:00" }).change.run).toStrictEqual({ finishtimems: 40 * MIN });
   });
 
+  it("changes the running flag", () => {
+    expect(apply({}, { isrunning: true }).change.run).toStrictEqual({});
+    const { row: edited, change } = apply({}, { isrunning: false });
+    expect(edited.isrunning).toBe(false);
+    expect(change.run).toStrictEqual({ isrunning: false });
+    expect(apply({}, { isrunning: false }, NEW_RUN_ROW).change.run).toStrictEqual({ isrunning: false });
+  });
+
   it("reports invalid values", () => {
     expect(Object.keys(apply({ siid: "12a", starttimems: "10", timems: "x" }).errors)).toEqual(["siid", "starttimems", "timems"]);
     expect(apply({ finishtimems: "10:04:00" }).errors).toHaveProperty("finishtimems");
