@@ -24,7 +24,7 @@ import {
   type EventRecord,
   type EventTableRecord,
 } from "~/schema/event-record-schema";
-import { CONFIG_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery } from "./sql";
+import { CONFIG_QUERY, RENTED_CARDS_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery } from "./sql";
 
 export type Registration = { firstname?: string; lastname?: string; siid?: number };
 
@@ -112,6 +112,12 @@ export function useQxEventApi() {
     /** Adds a run of the competitor in the stage, @returns its ID */
     insertRun: async (eventId: number, competitorId: number, stageId: number, run: RunChange["run"]): Promise<number> =>
       parse(number(), await call(config.eventApiPath(eventId), "updateRun", insertRunRpcParams(competitorId, stageId, run))),
+
+    /** SI numbers in the event's table of rented cards. */
+    listRentedCards: async (eventId: number): Promise<Set<number>> => {
+      const table = createSqlTable(await query(eventId, RENTED_CARDS_QUERY));
+      return new Set(Array.from({ length: table.rowCount() }, (_, i) => parse(number(), table.get(i, "siid"))));
+    },
 
     /** IDs of the competitor's runs in all the stages. */
     listCompetitorRunIds: async (eventId: number, competitorId: number): Promise<number[]> => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SqlOperation, type RecChng } from "~/schema/rpc-sql-schema";
 import { runStatus } from "./results";
-import { applyRecChngToRuns, canMoveStart, slotsBetweenRuns, sortRuns, type RunRow } from "./runs";
+import { applyRecChngToRuns, canMoveStart, cardRentStatus, slotsBetweenRuns, sortRuns, type RunRow } from "./runs";
 
 const row = (id: number, starttimems: number | undefined, timems = 0): RunRow =>
   ({ id, isrunning: true, siid: id * 1000, starttimems, timems, competitor_id: id + 100 });
@@ -40,6 +40,11 @@ describe("applyRecChngToRuns", () => {
     expect(runStatus(cleared[2])).toBeUndefined();
   });
 
+  it("patches the card flags", () => {
+    const { rows: result } = apply({ table: "runs", id: 3, op: SqlOperation.Update, record: { cardLent: true, cardReturned: false } });
+    expect(result[2]).toMatchObject({ cardlent: true, cardreturned: false });
+  });
+
   it("keeps a run that is not running", () => {
     const { rows: result, reload } = apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { isRunning: false } });
     expect(ids(result)).toEqual([1, 2, 3, 4]);
@@ -51,6 +56,15 @@ describe("applyRecChngToRuns", () => {
   it("removes a run moved to another stage and reloads for one entering the stage", () => {
     expect(ids(apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { stageId: 2 } }).rows)).toEqual([1, 3, 4]);
     expect(apply({ table: "runs", id: 9, op: SqlOperation.Update, record: { stageId: 1 } }).reload).toBe(true);
+  });
+});
+
+describe("cardRentStatus", () => {
+  it("combines the card flags with the rent table", () => {
+    expect(cardRentStatus(row(1, 1000), false)).toBe("Not a rented card");
+    expect(cardRentStatus(row(1, 1000), true)).toBe("Rented card");
+    expect(cardRentStatus({ ...row(1, 1000), cardlent: true }, false)).toBe("Rented card");
+    expect(cardRentStatus({ ...row(1, 1000), cardlent: true, cardreturned: true }, true)).toBe("Rented and returned");
   });
 });
 

@@ -3,6 +3,7 @@
  * depends on its table and column names.
  */
 import { RUN_FLAGS } from "~/lib/results";
+import { CARD_FLAGS } from "~/lib/runs";
 
 export function sqlQuotedString(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
@@ -86,12 +87,16 @@ export function resultsQuery(classId: number, stage: number): string {
 /** All runs of a class in the stage for the Runs tab, also the not running ones; see `parseRunRows`. */
 export function classRunsQuery(classId: number, stage: number): string {
   return `SELECT runs.id, runs.isrunning, runs.siid, runs.starttimems, runs.finishtimems, runs.penaltytimems, runs.timems, ${RUN_FLAG_COLUMNS},
+      ${CARD_FLAGS.map(flag => `runs.${flag}`).join(", ")},
       competitors.id AS competitor_id, competitors.firstname, competitors.lastname, competitors.registration
     FROM runs
     INNER JOIN competitors ON runs.competitorid = competitors.id
     WHERE runs.stageid = ${sqlInt(stage)}
       AND competitors.classid = ${sqlInt(classId)}`;
 }
+
+/** SI numbers in the event's table of rented cards. */
+export const RENTED_CARDS_QUERY = "SELECT siid FROM lentcards WHERE NOT ignored";
 
 /** IDs of the competitor's runs in all the stages. */
 export function competitorRunIdsQuery(competitorId: number): string {

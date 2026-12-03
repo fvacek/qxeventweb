@@ -1,7 +1,7 @@
 import { makeMap } from "libshv-js";
 import { formatStartTime } from "~/lib/runnerEntry";
 import { formatResultTime, isFinished, RUN_FLAGS, type RunFlag } from "~/lib/results";
-import type { RunRow } from "~/lib/runs";
+import { CARD_FLAGS, type CardFlag, type RunRow } from "~/lib/runs";
 import { SqlOperation } from "~/schema/rpc-sql-schema";
 
 const COMPETITOR_FIELDS = ["lastname", "firstname", "registration"] as const;
@@ -9,7 +9,7 @@ export type RunTextField = typeof COMPETITOR_FIELDS[number] | "siid" | "starttim
 
 /** Flags editable in the run dialog, `isrunning` doesn't affect the result status like the others. */
 export const RUN_EDIT_FLAGS = ["isrunning", ...RUN_FLAGS] as const;
-export type RunEditFlag = "isrunning" | RunFlag;
+export type RunEditFlag = "isrunning" | RunFlag | CardFlag;
 
 /** Values edited in the run dialog, a field not edited yet is missing. */
 export type RunEdit = {
@@ -142,7 +142,7 @@ export function applyRunEdit(row: RunRow, edit: RunEdit, stageStart: Date | unde
     }
   }
 
-  for (const flag of RUN_EDIT_FLAGS) {
+  for (const flag of [...RUN_EDIT_FLAGS, ...CARD_FLAGS]) {
     const value = edit.flags[flag];
     if (value === undefined || value === (row[flag] ?? false)) continue;
     edited[flag] = value;

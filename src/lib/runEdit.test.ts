@@ -78,6 +78,11 @@ describe("applyRunEdit", () => {
     expect(apply({}, { isrunning: false }, NEW_RUN_ROW).change.run).toStrictEqual({ isrunning: false });
   });
 
+  it("changes the card flags", () => {
+    expect(apply({}, { cardlent: true, cardreturned: false }).change.run).toStrictEqual({ cardlent: true });
+    expect(apply({}, { cardlent: false }, { ...row, cardlent: true }).change.run).toStrictEqual({ cardlent: false });
+  });
+
   it("reports invalid values", () => {
     expect(Object.keys(apply({ siid: "12a", starttimems: "10", timems: "x" }).errors)).toEqual(["siid", "starttimems", "timems"]);
     expect(apply({ finishtimems: "10:04:00" }).errors).toHaveProperty("finishtimems");

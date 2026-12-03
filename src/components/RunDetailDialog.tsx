@@ -15,7 +15,7 @@ import { errorMessage } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { runStatus } from "~/lib/results";
 import { applyRunEdit, NEW_RUN_ROW, RUN_EDIT_FLAGS, runFieldText, type NewRunTarget, type RunEdit, type RunEditFlag, type RunTextField } from "~/lib/runEdit";
-import type { RunRow } from "~/lib/runs";
+import { CARD_FLAGS, cardRentStatus, type RunRow } from "~/lib/runs";
 import { isRecordEmpty } from "~/lib/utils";
 
 const FLAG_LABELS: Record<RunEditFlag, string> = {
@@ -27,6 +27,8 @@ const FLAG_LABELS: Record<RunEditFlag, string> = {
   notfinish: "Did not finish",
   overtime: "Over time",
   notcompeting: "Not competing",
+  cardlent: "Rented (or rent requested)",
+  cardreturned: "Returned",
 };
 
 const NO_EDIT: RunEdit = { text: {}, flags: {} };
@@ -57,6 +59,16 @@ export default function RunDetailDialog(props: {
   const [saving, setSaving] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
 
+  /** Loaded on every opening, so the rent status follows also the SI being edited. */
+  const [rentedCards, setRentedCards] = createSignal<Set<number>>(new Set());
+  const loadRentedCards = async () => {
+    try {
+      setRentedCards(await api.listRentedCards(props.eventId));
+    } catch (error) {
+      showToast({ title: "Load rented cards error", description: errorMessage(error), variant: "destructive" });
+    }
+  };
+
   const [loadingRegistration, setLoadingRegistration] = createSignal(false);
   /** Competitor already created for the new run, set when the save failed after that. */
   let createdCompetitorId: number | undefined;
@@ -72,12 +84,17 @@ export default function RunDetailDialog(props: {
     setEdit(NO_EDIT);
     createdCompetitorId = undefined;
     createdRunIds.clear();
+    void loadRentedCards();
   }));
 
   const result = createMemo(() => {
     const row = shownRow();
     return row && applyRunEdit(row, edit(), props.stageStart);
   });
+  const inRentTable = () => {
+    const siid = result()?.row.siid;
+    return siid !== undefined && rentedCards().has(siid);
+  };
   const hasErrors = () => Object.keys(result()?.errors ?? {}).length > 0;
   const isChanged = () => {
     const change = result()?.change;
@@ -138,15 +155,15 @@ export default function RunDetailDialog(props: {
         const { lastname, firstname, registration } = change.competitor;
         await api.updateCompetitor(props.eventId, createdCompetitorId, { lastname, firstname, registration });
       }
-      // Like in QuickEvent, the competitor has a run in every stage, the SI is common to all of them.
-      const { siid } = change.run;
+      // Like in QuickEvent, the competitor has a run in every stage, the SI and its rent are common to all of them.
+      const common = { siid: change.run.siid, cardlent: change.run.cardlent ?? false };
       for (let stageId = 1; stageId <= target.stageCount; stageId++) {
         if (stageId === target.stageId) continue;
         const runId = createdRunIds.get(stageId);
         if (runId === undefined) {
-          createdRunIds.set(stageId, await api.insertRun(props.eventId, createdCompetitorId, stageId, { siid }));
+          createdRunIds.set(stageId, await api.insertRun(props.eventId, createdCompetitorId, stageId, common));
         } else {
-          await api.updateRun(props.eventId, runId, { siid });
+          await api.updateRun(props.eventId, runId, common);
         }
       }
       // The edited run is the last one, so it never has to be updated by a repeated save.
@@ -232,6 +249,17 @@ export default function RunDetailDialog(props: {
     );
   };
 
+  const FlagCheckbox = (p: { flag: RunEditFlag }) => (
+    <label class="flex items-center gap-2">
+      <input
+        type="checkbox"
+        checked={result()?.row[p.flag] ?? false}
+        onChange={(e) => setFlag(p.flag, e.currentTarget.checked)}
+      />
+      {FLAG_LABELS[p.flag]}
+    </label>
+  );
+
   /** Texts of the offered start times, the run's own original and edited ones are always there, even if off-grid. */
   const startOptions = createMemo(() => {
     const times = [...props.startSlots ?? [], shownRow()?.starttimems, result()?.row.starttimems]
@@ -309,17 +337,19 @@ export default function RunDetailDialog(props: {
               <fieldset class="grid grid-cols-2 gap-2 text-sm" disabled={disabled()}>
                 <legend class="mb-2 font-medium">Flags</legend>
                 <For each={RUN_EDIT_FLAGS}>
-                  {(flag) => (
-                    <label class="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={result()?.row[flag] ?? false}
-                        onChange={(e) => setFlag(flag, e.currentTarget.checked)}
-                      />
-                      {FLAG_LABELS[flag]}
-                    </label>
-                  )}
+                  {(flag) => <FlagCheckbox flag={flag} />}
                 </For>
+              </fieldset>
+
+              <fieldset class="grid grid-cols-2 gap-2 text-sm" disabled={disabled()}>
+                <legend class="mb-2 font-medium">Card flags</legend>
+                <For each={CARD_FLAGS}>
+                  {(flag) => <FlagCheckbox flag={flag} />}
+                </For>
+                <label class="flex items-center gap-2 text-muted-foreground">
+                  <input type="checkbox" checked={inRentTable()} disabled />
+                  In rent table
+                </label>
               </fieldset>
 
               <dl class="text-sm">
@@ -328,6 +358,7 @@ export default function RunDetailDialog(props: {
                     {(status) => <ResultStatusBadge status={status()} />}
                   </Show>
                 </DetailItem>
+                <DetailItem label="Card">{cardRentStatus(result()?.row ?? row(), inRentTable())}</DetailItem>
                 <DetailItem label="Class">{props.className || "—"}</DetailItem>
                 <Show when={!isNew()}>
                   <DetailItem label="Run ID">{row().id}</DetailItem>
