@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SqlOperation, type RecChng } from "~/schema/rpc-sql-schema";
 import { runStatus } from "./results";
-import { applyRecChngToRuns, slotsBetweenRuns, sortRuns, type RunRow } from "./runs";
+import { applyRecChngToRuns, canMoveStart, slotsBetweenRuns, sortRuns, type RunRow } from "./runs";
 
 const row = (id: number, starttimems: number | undefined, timems = 0): RunRow =>
   ({ id, isrunning: true, siid: id * 1000, starttimems, timems, competitor_id: id + 100 });
@@ -60,5 +60,15 @@ describe("slotsBetweenRuns", () => {
     const sorted = rows();
     const gaps = [...sorted, undefined].map((later, i) => slotsBetweenRuns(slots, sorted[i - 1], later, r => r.starttimems));
     expect(gaps).toEqual([[500], [1000, 1500, 1800], [], [4000], []]);
+  });
+});
+
+describe("canMoveStart", () => {
+  it("allows only a run without finish, time and flags", () => {
+    expect(canMoveStart(row(1, 1000))).toBe(true);
+    expect(canMoveStart({ ...row(1, undefined), isrunning: false })).toBe(true);
+    expect(canMoveStart(row(1, 1000, 60000))).toBe(false);
+    expect(canMoveStart({ ...row(1, 1000), finishtimems: 61000 })).toBe(false);
+    expect(canMoveStart({ ...row(1, 1000), notstart: true })).toBe(false);
   });
 });

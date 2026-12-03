@@ -100,6 +100,8 @@ type TableProps<T extends ValidComponent = "table"> = {
   onSortChange?: (sort: SortState | null) => void
   initialSort?: SortState
   onRowClick?: (item: any, index: number) => void
+  /** Additional props of the row element, e.g. drag and drop handlers. */
+  rowProps?: (item: any) => Omit<JSX.HTMLAttributes<HTMLTableRowElement>, "class" | "onClick"> & { class?: string }
   /**
    * Content shown between two adjacent rows, nothing when undefined; `prev` is missing before the first row,
    * `next` after the last one. Not used while the rows are filtered.
@@ -144,6 +146,7 @@ const Table = <T extends ValidComponent = "table">(
     "onSortChange",
     "initialSort",
     "onRowClick",
+    "rowProps",
     "renderGap"
   ])
 
@@ -350,7 +353,7 @@ const Table = <T extends ValidComponent = "table">(
                       {(item, index) => (
                         <>
                           <GapRow index={index()} />
-                          <TableRow onClick={local.onRowClick ? () => local.onRowClick?.(item, index()) : undefined}>
+                          <TableRow {...local.rowProps?.(item)} onClick={local.onRowClick ? () => local.onRowClick?.(item, index()) : undefined}>
                             <For each={local.columns}>
                               {(column) => {
                                 const hiddenClass = typeof column.hidden === 'string' ? column.hidden :

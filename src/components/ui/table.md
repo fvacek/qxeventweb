@@ -142,6 +142,7 @@ The main table component that wraps everything.
 - `sortable?: boolean` - Enable sorting for all columns (can be overridden per column)
 - `globalFilter?: boolean` - Enable global search across all columns
 - `onSortChange?: (sort: SortState | null) => void` - Callback when sort changes
+- `rowProps?: (item) => JSX.HTMLAttributes` - Additional props of the row element, e.g. drag and drop handlers
 - `renderGap?: (prev, next, sort) => JSX.Element` - Content shown between two adjacent rows, hidden while filtering
 - `initialSort?: SortState` - Initial sort state
 - `class?: string` - Additional CSS classes

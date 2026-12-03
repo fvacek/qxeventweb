@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { useWsClient } from "~/context/WsClient";
 import { useQxEventApi } from "~/api/qxeventApi";
 import { Button } from "~/components/ui/button";
@@ -6,6 +6,7 @@ import { Table, type TableColumn } from "~/components/ui/table";
 import { ClassSelector } from "~/components/ClassSelector";
 import { createFreeStartGaps } from "~/components/freeStartGaps";
 import RunDetailDialog from "~/components/RunDetailDialog";
+import { createStartTimeDrag } from "~/components/startTimeDrag";
 import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import { freeStartSlots, type ClassDef } from "~/lib/classDef";
 import { createDebounced, createLiveRows } from "~/lib/reactive";
@@ -85,12 +86,24 @@ export default function RunsTab(props: {
     return freeStartSlots(cd, runs().filter(r => r.isrunning && r.id !== id).map(r => r.starttimems));
   });
 
+  const startDrag = createStartTimeDrag({
+    eventId: () => props.eventId,
+    runs,
+    freeSlots: () => {
+      const cd = classDef();
+      return cd ? freeStartSlots(cd, runs().filter(r => r.isrunning).map(r => r.starttimems)) : [];
+    },
+    enabled: () => canEdit() && status() === "Connected" && !live.loading(),
+    reload: live.reload,
+  });
+
   const renderFreeStarts = createFreeStartGaps<RunRow>({
     classDef,
     // A not running competitor does not hold a slot.
     slotRows: () => runs().filter(r => r.isrunning),
     startTime: row => row.starttimems,
     stageStart,
+    dropProps: slot => startDrag.dropProps({ slot }),
   });
 
   const runTime = (row: RunRow) => isFinished(row) ? row.timems : undefined;
@@ -107,7 +120,18 @@ export default function RunsTab(props: {
     {
       key: "starttimems",
       header: "Start",
-      cell: (row) => formatStartTime(row.starttimems, stageStart()),
+      cell: (row) => (
+        <Show when={startDrag.canDrag(row)} fallback={formatStartTime(row.starttimems, stageStart())}>
+          <span
+            {...startDrag.dragProps(row)}
+            draggable={true}
+            class="cursor-grab"
+            title="Drag to another run to swap the start times, or to a free start"
+          >
+            {formatStartTime(row.starttimems, stageStart()) || "—"}
+          </span>
+        </Show>
+      ),
       sortFn: (a, b) => compareOptional(a.starttimems, b.starttimems),
       width: "100px",
     },
@@ -204,6 +228,7 @@ export default function RunsTab(props: {
             sortable={true}
             globalFilter={true}
             onRowClick={(row: RunRow) => setDetailRunId(row.id)}
+            rowProps={(row: RunRow) => startDrag.dropProps({ runId: row.id })}
             renderGap={renderFreeStarts}
           />
         </div>

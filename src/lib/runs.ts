@@ -1,7 +1,7 @@
 import type { RpcValue } from "libshv-js";
 import { createSqlTable } from "~/lib/SqlTable";
 import { num, type RecChngRecord } from "~/lib/recChng";
-import { applyRecChngToClassRuns, optionalNumber, parseRunFields, toBoolean, type ClassRunsChange, type ResultRow } from "~/lib/results";
+import { applyRecChngToClassRuns, isFinished, optionalNumber, parseRunFields, RUN_FLAGS, toBoolean, type ClassRunsChange, type ResultRow } from "~/lib/results";
 import { compareOptional } from "~/lib/runnerEntry";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 
@@ -43,6 +43,11 @@ export function applyRecChngToRuns(
   classId: number | undefined,
 ): ClassRunsChange<RunRow> {
   return applyRecChngToClassRuns(rows, recchng, stageId, classId, { arrange: sortRuns, patchRun: patchRunRow, keepNotRunning: true });
+}
+
+/** The start time can be moved by drag and drop only while the run has no result: no finish, time nor flag. */
+export function canMoveStart(row: RunRow): boolean {
+  return !row.finishtimems && !isFinished(row) && !RUN_FLAGS.some(flag => row[flag]);
 }
 
 /**

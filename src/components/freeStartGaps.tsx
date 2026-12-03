@@ -1,4 +1,5 @@
 import { createMemo, type JSX } from "solid-js";
+import type { DropProps } from "~/components/startTimeDrag";
 import type { SortState } from "~/components/ui/table";
 import { freeStartSlots, type ClassDef } from "~/lib/classDef";
 import { formatStartTime } from "~/lib/runnerEntry";
@@ -14,6 +15,8 @@ export function createFreeStartGaps<R>(args: {
   slotRows: () => R[];
   startTime: (row: R) => number | undefined;
   stageStart: () => Date | undefined;
+  /** Props making the mark a drop target for its first free slot. */
+  dropProps?: (slot: number) => DropProps;
 }): (prev: R | undefined, next: R | undefined, sort: SortState | null) => JSX.Element {
   const freeSlots = createMemo(() => {
     const cd = args.classDef();
@@ -26,11 +29,15 @@ export function createFreeStartGaps<R>(args: {
     const slots = slotsBetweenRuns(freeSlots(), earlier, later, args.startTime);
     if (slots.length === 0) return undefined;
     const time = (slot: number) => formatStartTime(slot, args.stageStart());
+    const dropProps = args.dropProps?.(slots[0]);
     return (
-      <div class="border-l-4 border-highlight pl-2 text-xs font-medium text-highlight">
-        {slots.length === 1
-          ? `Free start ${time(slots[0])}`
-          : `${slots.length} free starts ${time(slots[0])} – ${time(slots[slots.length - 1])}`}
+      // Covers also the padding of the table cell, so the whole line is the drop target.
+      <div {...dropProps} class={`-my-[5px] py-[5px] ${dropProps?.class ?? ""}`}>
+        <div class="border-l-4 border-highlight pl-2 text-xs font-medium text-highlight">
+          {slots.length === 1
+            ? `Free start ${time(slots[0])}`
+            : `${slots.length} free starts ${time(slots[0])} – ${time(slots[slots.length - 1])}`}
+        </div>
       </div>
     );
   };

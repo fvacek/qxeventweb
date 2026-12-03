@@ -115,6 +115,11 @@
     background-color: var(--table-row-striped);
 }
 
+.drop-target {
+    outline: 2px solid var(--highlight);
+    outline-offset: -2px;
+}
+
 .table-row:hover {
     background-color: var(--table-row-hover) !important;
 }
