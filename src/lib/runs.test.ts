@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SqlOperation, type RecChng } from "~/schema/rpc-sql-schema";
 import { runStatus } from "./results";
-import { applyRecChngToRuns, sortRuns, type RunRow } from "./runs";
+import { applyRecChngToRuns, slotsBetweenRuns, sortRuns, type RunRow } from "./runs";
 
 const row = (id: number, starttimems: number | undefined, timems = 0): RunRow =>
   ({ id, isrunning: true, siid: id * 1000, starttimems, timems, competitor_id: id + 100 });
@@ -51,5 +51,14 @@ describe("applyRecChngToRuns", () => {
   it("removes a run moved to another stage and reloads for one entering the stage", () => {
     expect(ids(apply({ table: "runs", id: 2, op: SqlOperation.Update, record: { stageId: 2 } }).rows)).toEqual([1, 3, 4]);
     expect(apply({ table: "runs", id: 9, op: SqlOperation.Update, record: { stageId: 1 } }).reload).toBe(true);
+  });
+});
+
+describe("slotsBetweenRuns", () => {
+  it("assigns every free slot to exactly one gap", () => {
+    const slots = [500, 1000, 1500, 1800, 4000];
+    const sorted = rows();
+    const gaps = [...sorted, undefined].map((later, i) => slotsBetweenRuns(slots, sorted[i - 1], later));
+    expect(gaps).toEqual([[500], [1000, 1500, 1800], [], [4000], []]);
   });
 });

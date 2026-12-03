@@ -110,7 +110,8 @@
     color: var(--error);
 }
 
-.table-striped tbody tr:nth-child(even) {
+/* Gap rows are skipped, so the runner rows keep alternating. */
+.table-striped tbody tr:nth-child(even of :not(.table-gap)) {
     background-color: var(--table-row-striped);
 }
 

@@ -44,3 +44,13 @@ export function applyRecChngToRuns(
 ): ClassRunsChange<RunRow> {
   return applyRecChngToClassRuns(rows, recchng, stageId, classId, { arrange: sortRuns, patchRun: patchRunRow, keepNotRunning: true });
 }
+
+/**
+ * Free start slots between two adjacent rows sorted by start time, runs without one last. `earlier` is missing
+ * before the first row, `later` after the last one. A free slot equal to a row's start (of a not running run) follows that row.
+ */
+export function slotsBetweenRuns(slots: number[], earlier: RunRow | undefined, later: RunRow | undefined): number[] {
+  const from = earlier ? earlier.starttimems ?? Infinity : -Infinity;
+  const to = later?.starttimems ?? Infinity;
+  return slots.filter(slot => slot >= from && slot < to);
+}

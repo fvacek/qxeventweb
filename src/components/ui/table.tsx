@@ -1,5 +1,5 @@
 import type { JSX, ValidComponent } from "solid-js"
-import { splitProps, For, createMemo, createSignal, Accessor } from "solid-js"
+import { splitProps, For, Show, createMemo, createSignal, Accessor } from "solid-js"
 
 import type { PolymorphicProps } from "@kobalte/core/polymorphic"
 import type { VariantProps } from "class-variance-authority"
@@ -100,6 +100,11 @@ type TableProps<T extends ValidComponent = "table"> = {
   onSortChange?: (sort: SortState | null) => void
   initialSort?: SortState
   onRowClick?: (item: any, index: number) => void
+  /**
+   * Content shown between two adjacent rows, nothing when undefined; `prev` is missing before the first row,
+   * `next` after the last one. Not used while the rows are filtered.
+   */
+  renderGap?: (prev: any | undefined, next: any | undefined, sort: SortState | null) => JSX.Element
 } & VariantProps<typeof tableVariants>
 
 interface TableColumn<T> {
@@ -138,7 +143,8 @@ const Table = <T extends ValidComponent = "table">(
     "globalFilter",
     "onSortChange",
     "initialSort",
-    "onRowClick"
+    "onRowClick",
+    "renderGap"
   ])
 
   // Internal sorting state and global filter
@@ -212,6 +218,22 @@ const Table = <T extends ValidComponent = "table">(
   const isColumnSortable = (column: TableColumn<any>) => {
     if (column.sortable === false) return false
     return column.sortable === true || local.sortable === true
+  }
+
+  /** Row between the rows `index - 1` and `index`. */
+  const GapRow = (p: { index: number }) => {
+    const content = createMemo(() => {
+      if (!local.renderGap || (local.globalFilter && globalFilterValue())) return undefined
+      const data = filteredAndSortedData()
+      return local.renderGap(data[p.index - 1], data[p.index], sortState())
+    })
+    return (
+      <Show when={content()}>
+        <tr class="table-gap table-border-b">
+          <TableCell colSpan={visibleColumns().length || local.columns!.length}>{content()}</TableCell>
+        </tr>
+      </Show>
+    )
   }
 
   // Sort handler
@@ -323,26 +345,32 @@ const Table = <T extends ValidComponent = "table">(
                     </TableCell>
                   </TableRow>
                 ) : (
-                  <For each={filteredAndSortedData()}>
-                    {(item, index) => (
-                      <TableRow onClick={local.onRowClick ? () => local.onRowClick?.(item, index()) : undefined}>
-                        <For each={local.columns}>
-                          {(column) => {
-                            const hiddenClass = typeof column.hidden === 'string' ? column.hidden :
-                                              column.hidden === true ? 'hidden' : ''
-                            return (
-                              <TableCell align={column.align} class={hiddenClass}>
-                                {column.cell
-                                  ? column.cell(item, index())
-                                  : item[column.key]?.toString() || ""
-                                }
-                              </TableCell>
-                            )
-                          }}
-                        </For>
-                      </TableRow>
-                    )}
-                  </For>
+                  <>
+                    <For each={filteredAndSortedData()}>
+                      {(item, index) => (
+                        <>
+                          <GapRow index={index()} />
+                          <TableRow onClick={local.onRowClick ? () => local.onRowClick?.(item, index()) : undefined}>
+                            <For each={local.columns}>
+                              {(column) => {
+                                const hiddenClass = typeof column.hidden === 'string' ? column.hidden :
+                                                  column.hidden === true ? 'hidden' : ''
+                                return (
+                                  <TableCell align={column.align} class={hiddenClass}>
+                                    {column.cell
+                                      ? column.cell(item, index())
+                                      : item[column.key]?.toString() || ""
+                                    }
+                                  </TableCell>
+                                )
+                              }}
+                            </For>
+                          </TableRow>
+                        </>
+                      )}
+                    </For>
+                    <GapRow index={filteredAndSortedData().length} />
+                  </>
                 )}
               </TableBody>
             </>
