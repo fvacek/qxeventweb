@@ -71,13 +71,15 @@ export default function RunsTab(props: {
     {
       key: "name",
       header: "Name",
-      cell: (row) => (
-        <div class="leading-tight">
-          <div>{fullName(row.lastname, row.firstname)}</div>
-          <div class="text-xs opacity-60">{row.registration}</div>
-        </div>
-      ),
+      cell: (row) => fullName(row.lastname, row.firstname),
       sortFn: (a, b) => fullName(a.lastname, a.firstname).localeCompare(fullName(b.lastname, b.firstname)),
+    },
+    {
+      key: "registration",
+      header: "Reg",
+      cell: (row) => row.registration || "",
+      sortFn: (a, b) => compareOptional(a.registration, b.registration),
+      width: "120px",
     },
     {
       key: "siid",
