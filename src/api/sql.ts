@@ -20,7 +20,7 @@ export const CONFIG_QUERY = "SELECT * FROM config";
 /** Classes run in the stage with their start definitions, see `parseClassDefs`. */
 export function classesQuery(stage: number): string {
   return `SELECT classes.id, classes.name,
-      classdefs.startTimeMin, classdefs.startIntervalMin, classdefs.mapCount
+      classdefs.startTimeMin, classdefs.startIntervalMin, classdefs.lastStartTimeMin, classdefs.mapCount
     FROM classes, classdefs
     WHERE classdefs.classid = classes.id AND classdefs.stageid = ${sqlInt(stage)}
     ORDER BY classes.name`;
