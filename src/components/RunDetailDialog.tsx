@@ -209,7 +209,7 @@ export default function RunDetailDialog(props: {
     return row ? runFieldText(row, field, props.stageStart) : "";
   };
 
-  const Field = (p: { field: RunTextField; label: string; placeholder?: string; disabled?: boolean }) => {
+  const Field = (p: { field: RunTextField; label: string; type?: "text" | "number"; placeholder?: string; disabled?: boolean }) => {
     return (
       <TextField
         value={fieldText(p.field)}
@@ -218,7 +218,7 @@ export default function RunDetailDialog(props: {
         validationState={result()?.errors[p.field] ? "invalid" : "valid"}
       >
         <TextFieldLabel>{p.label}</TextFieldLabel>
-        <TextFieldInput placeholder={p.placeholder} autocomplete="off" />
+        <TextFieldInput type={p.type ?? "text"} min={p.type === "number" ? 1 : undefined} placeholder={p.placeholder} autocomplete="off" />
         <TextFieldErrorMessage>{result()?.errors[p.field]}</TextFieldErrorMessage>
       </TextField>
     );
@@ -287,7 +287,7 @@ export default function RunDetailDialog(props: {
                 <Field field="lastname" label="Last name" />
                 <Field field="firstname" label="First name" />
                 <Field field="registration" label="Registration" />
-                <Field field="siid" label="SI" />
+                <Field field="siid" label="SI" type="number" />
                 <Show
                   when={props.startSlots}
                   fallback={<Field field="starttimems" label="Start" placeholder="hh:mm:ss" disabled={!props.stageStart} />}
