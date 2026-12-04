@@ -1,6 +1,6 @@
 import { toCpon } from "libshv-js";
 import { describe, expect, it } from "vitest";
-import { applyRunEdit, deleteCompetitorRpcParams, deleteRunRpcParams, insertCompetitorRpcParams, insertRunRpcParams, NEW_RUN_ROW, parseResultTime, parseTimeOfDay, updateCompetitorRpcParams, updateRunRpcParams, type RunEdit } from "./runEdit";
+import { applyRunEdit, deleteCompetitorRpcParams, deleteRunRpcParams, insertCompetitorRpcParams, insertRunRpcParams, NEW_RUN_ROW, parseResultTime, parseTimeOfDay, swapStartsRpcParams, updateCompetitorRpcParams, updateRunRpcParams, type RunEdit } from "./runEdit";
 import type { RunRow } from "./runs";
 
 const stageStart = new Date(2026, 5, 1, 10, 0, 0);
@@ -113,5 +113,13 @@ describe("deleteRunRpcParams and deleteCompetitorRpcParams", () => {
   it("sends the record ID only", () => {
     expect(toCpon(deleteRunRpcParams(1))).toBe('{"run_id":1,"op":"Delete"}');
     expect(toCpon(deleteCompetitorRpcParams(101))).toBe('{"competitor_id":101,"op":"Delete"}');
+  });
+});
+
+describe("swapStartsRpcParams", () => {
+  it("expects the current start times, a missing one is null", () => {
+    expect(toCpon(swapStartsRpcParams({ id: 1, starttimems: 60000 }, { id: 2, starttimems: undefined }))).toBe(
+      '{"commands":[{"Update":{"table":"runs","id":1,"record":{"starttimems":null},"expected":{"starttimems":60000}}},'
+      + '{"Update":{"table":"runs","id":2,"record":{"starttimems":60000},"expected":{"starttimems":null}}}]}');
   });
 });

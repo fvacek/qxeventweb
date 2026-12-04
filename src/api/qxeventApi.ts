@@ -9,7 +9,7 @@ import { makeMapRecursive, rpcMapToObject } from "~/lib/utils";
 import { parseEventConfig, type EventConfig } from "~/lib/eventConfig";
 import { parseClassDefs, type ClassDef } from "~/lib/classDef";
 import { optionalNumber, parseResultRows, rankResults, type ResultRow } from "~/lib/results";
-import { deleteCompetitorRpcParams, deleteRunRpcParams, insertCompetitorRpcParams, insertRunRpcParams, updateCompetitorRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
+import { deleteCompetitorRpcParams, deleteRunRpcParams, insertCompetitorRpcParams, insertRunRpcParams, swapStartsRpcParams, updateCompetitorRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
 import { parseRunRows, sortRuns, type RunRow } from "~/lib/runs";
 import { lateEntryRpcParams, parseRunnerEntryRows, parseRunnerRows, type LateEntry, type RunnerEntryRow } from "~/lib/runnerEntry";
 import {
@@ -98,6 +98,11 @@ export function useQxEventApi() {
     /** Saves the changed run columns, at least one is required. For organizers only, in Master and Replica DB mode. */
     updateRun: async (eventId: number, runId: number, run: RunChange["run"]): Promise<void> => {
       await call(config.eventApiPath(eventId), "updateRun", updateRunRpcParams(runId, run));
+    },
+
+    /** Swaps the start times of two runs, see `swapStartsRpcParams`. Same rights as for `updateRun`. */
+    swapStarts: async (eventId: number, a: RunRow, b: RunRow): Promise<void> => {
+      await call(config.eventApiPath(eventId), "transactionBatch", swapStartsRpcParams(a, b));
     },
 
     /** Like `updateRun` for the competitor, the change shows in all the stages. */

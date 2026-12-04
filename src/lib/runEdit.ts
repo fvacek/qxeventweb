@@ -157,6 +157,17 @@ export function updateRunRpcParams(runId: number, run: RunChange["run"]) {
   return makeMap({ run_id: runId, run: makeMap(run), op: SqlOperation.Update });
 }
 
+/**
+ * Params of qxeventd's `transactionBatch` swapping the start times of two runs. Both are changed or none of them,
+ * it fails when the start time of any of them was changed in the meantime.
+ */
+export function swapStartsRpcParams(a: Pick<RunRow, "id" | "starttimems">, b: Pick<RunRow, "id" | "starttimems">) {
+  const setStart = (id: number, starttimems: number | undefined, expected: number | undefined) => makeMap({
+    Update: makeMap({ table: "runs", id, record: makeMap({ starttimems }), expected: makeMap({ starttimems: expected }) }),
+  });
+  return makeMap({ commands: [setStart(a.id, b.starttimems, a.starttimems), setStart(b.id, a.starttimems, b.starttimems)] });
+}
+
 /** Params of qxeventd's `updateRun` inserting a run of the competitor. */
 export function insertRunRpcParams(competitorId: number, stageId: number, run: RunChange["run"]) {
   return makeMap({ run: makeMap({ competitorid: competitorId, stageid: stageId, ...run }), op: SqlOperation.Insert });

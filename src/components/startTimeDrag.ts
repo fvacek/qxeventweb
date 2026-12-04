@@ -30,7 +30,7 @@ export function createStartTimeDrag(args: {
   /** Free start slots of the class in msec since the stage start. */
   freeSlots: () => number[];
   enabled: () => boolean;
-  /** Loads the runs again after a failed save, they may be changed partially. */
+  /** Loads the runs again after a failed save, they may have been changed by somebody else. */
   reload: () => void;
 }) {
   const api = useQxEventApi();
@@ -54,22 +54,7 @@ export function createStartTimeDrag(args: {
     }
     const other = movableRun(target.runId);
     if (!other || other.starttimems === run.starttimems) return undefined;
-    return () => swapStarts(eventId, run, other);
-  };
-
-  /** Two separate calls, the first one is taken back when the second one fails. */
-  const swapStarts = async (eventId: number, a: RunRow, b: RunRow) => {
-    await api.updateRun(eventId, a.id, { starttimems: b.starttimems });
-    try {
-      await api.updateRun(eventId, b.id, { starttimems: a.starttimems });
-    } catch (error) {
-      try {
-        await api.updateRun(eventId, a.id, { starttimems: a.starttimems });
-      } catch {
-        throw new Error(`Only one of the runs was changed, check the start times of both. ${errorMessage(error)}`);
-      }
-      throw error;
-    }
+    return () => api.swapStarts(eventId, run, other);
   };
 
   const save = async (action: () => Promise<void>) => {
