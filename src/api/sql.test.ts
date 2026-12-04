@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classRunsQuery, classesQuery, competitorRunIdsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, sqlQuotedString } from "./sql";
+import { classRunsQuery, classesQuery, competitorRunIdsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, globPattern, searchRegistrationsQuery, sqlQuotedString } from "./sql";
 
 describe("sqlQuotedString", () => {
   it("doubles single quotes", () => {
@@ -45,5 +45,33 @@ describe("queries", () => {
     expect(lateEntriesQuery(2, undefined, 9)).toContain("AND qxchanges.id = 9");
     expect(lateEntriesQuery(2, undefined)).not.toContain("qxchanges.id =");
     expect(() => lateEntriesQuery(2, undefined, 1.5)).toThrow();
+  });
+});
+
+describe("globPattern", () => {
+  const matches = (pattern: string, text: string) => new RegExp(`^${pattern}$`, "u").test(text);
+
+  it("ignores case and diacritics on both sides", () => {
+    for (const typed of ["novak", "NOVÁK", "Nova\u0301k"]) {
+      for (const name of ["Novák", "NOVÁK", "Novak"]) expect(matches(globPattern(typed), name)).toBe(true);
+    }
+    expect(matches(globPattern("novak"), "Novik")).toBe(false);
+  });
+
+  it("escapes the wildcards", () => {
+    expect(globPattern("1*?[]^-")).toBe("1[*][?][[]]^-");
+  });
+});
+
+describe("searchRegistrationsQuery", () => {
+  it("requires every word", () => {
+    const sql = searchRegistrationsQuery(" 12  34 ");
+    expect(sql).toContain("GLOB '*12*' AND");
+    expect(sql).toContain("GLOB '*34*'");
+  });
+
+  it("quotes the text and rejects an empty one", () => {
+    expect(searchRegistrationsQuery("1'2")).toContain("'*1''2*'");
+    expect(() => searchRegistrationsQuery("  ")).toThrow();
   });
 });

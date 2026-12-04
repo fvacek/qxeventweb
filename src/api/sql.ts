@@ -106,3 +106,43 @@ export function competitorRunIdsQuery(competitorId: number): string {
 export function registrationQuery(registration: string): string {
   return `SELECT * FROM registrations WHERE registrations.registration = ${sqlQuotedString(registration)}`;
 }
+
+/** Letters with diacritics by their base letter. */
+const LETTER_VARIANTS: Record<string, string> = {
+  a: "áäàâãåąă", c: "čćç", d: "ďđ", e: "éěëèêęė", g: "ğģ", i: "íìîïį", k: "ķ", l: "ĺľłļ", n: "ňńñņ",
+  o: "óöôőòõø", r: "řŕ", s: "šśşș", t: "ťţț", u: "úůüűùûųū", y: "ýÿ", z: "žźż",
+};
+const BASE_LETTERS = new Map(Object.entries(LETTER_VARIANTS).flatMap(([base, variants]) => [...variants].map(v => [v, base] as const)));
+
+/**
+ * SQLite GLOB pattern matching the text regardless of case and diacritics, without the surrounding wildcards.
+ * LIKE ignores the case of ASCII letters only and doesn't know diacritics at all.
+ */
+export function globPattern(text: string): string {
+  return [...text.normalize("NFC").toLowerCase()].map(char => {
+    if ("*?[".includes(char)) return `[${char}]`;
+    const base = BASE_LETTERS.get(char) ?? char;
+    const letters = base + (LETTER_VARIANTS[base] ?? "");
+    const upper = letters.toUpperCase();
+    return upper === letters ? char : `[${letters}${upper}]`;
+  }).join("");
+}
+
+const REGISTRATION_SEARCH_LIMIT = 50;
+
+/**
+ * Registrations containing all the words of the text in the name or registration,
+ * those with the last name or registration starting with the first word go first.
+ */
+export function searchRegistrationsQuery(text: string): string {
+  const patterns = text.split(/\s+/).filter(word => word).map(globPattern);
+  if (patterns.length === 0) throw new Error("Empty registration search text");
+  const searched = "COALESCE(lastname, '') || ' ' || COALESCE(firstname, '') || ' ' || COALESCE(registration, '')";
+  const start = sqlQuotedString(`${patterns[0]}*`);
+  return `SELECT firstname, lastname, registration, siid
+    FROM registrations
+    WHERE ${patterns.map(pattern => `(${searched}) GLOB ${sqlQuotedString(`*${pattern}*`)}`).join(" AND ")}
+    ORDER BY COALESCE(lastname GLOB ${start}, 0) OR COALESCE(registration GLOB ${start}, 0) DESC,
+      lastname, firstname, registration
+    LIMIT ${REGISTRATION_SEARCH_LIMIT}`;
+}

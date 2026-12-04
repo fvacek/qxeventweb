@@ -10,7 +10,8 @@ import {
 import { TextField, TextFieldErrorMessage, TextFieldInput, TextFieldLabel } from "~/components/ui/text-field";
 import { showToast } from "~/components/ui/toast";
 import { ResultStatusBadge } from "~/components/ResultStatusBadge";
-import { useQxEventApi } from "~/api/qxeventApi";
+import { RegistrationSearch } from "~/components/RegistrationSearch";
+import { useQxEventApi, type Registration } from "~/api/qxeventApi";
 import { errorMessage } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { runStatus } from "~/lib/results";
@@ -61,7 +62,6 @@ export default function RunDetailDialog(props: {
   const [saving, setSaving] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
 
-  const [loadingRegistration, setLoadingRegistration] = createSignal(false);
   /** Competitor already created for the new run, set when the save failed after that. */
   let createdCompetitorId: number | undefined;
   /** IDs of their runs already created, by stage. */
@@ -94,7 +94,7 @@ export default function RunDetailDialog(props: {
   };
   const disabled = () => !props.canEdit || saving() || deleting();
   const hasName = () => !!(result()?.row.lastname || result()?.row.firstname);
-  const canSave = () => !disabled() && !loadingRegistration() && isChanged() && !hasErrors() && (!isNew() || hasName());
+  const canSave = () => !disabled() && isChanged() && !hasErrors() && (!isNew() || hasName());
 
   const setText = (field: RunTextField, value: string) => setEdit(prev => {
     const text = { ...prev.text, [field]: value };
@@ -105,34 +105,17 @@ export default function RunDetailDialog(props: {
   const setFlag = (flag: RunEditFlag, value: boolean) =>
     setEdit(prev => ({ ...prev, flags: { ...prev.flags, [flag]: value } }));
 
-  const registrationText = () => edit().text.registration?.trim().toUpperCase() ?? "";
-
-  /** Fills the runner found by the registration, the fields can be edited then. */
-  const loadRegistration = async () => {
-    const target = props.newRun;
-    const registration = registrationText();
-    if (!target || !registration) return;
-    setLoadingRegistration(true);
-    try {
-      const found = await api.findRegistration(props.eventId, registration);
-      // The dialog may be closed or another registration entered meanwhile.
-      if (props.newRun !== target || registrationText() !== registration) return;
-      setEdit(prev => ({
-        ...prev,
-        text: {
-          ...prev.text,
-          registration,
-          firstname: found.firstname ?? "",
-          lastname: found.lastname ?? "",
-          siid: found.siid ? found.siid.toString() : "",
-        },
-      }));
-    } catch (error) {
-      showToast({ title: "Load registration error", description: errorMessage(error), variant: "destructive" });
-    } finally {
-      setLoadingRegistration(false);
-    }
-  };
+  /** Fills the runner found in the registrations, the fields can be edited then. */
+  const fillRegistration = (found: Registration) => setEdit(prev => ({
+    ...prev,
+    text: {
+      ...prev.text,
+      registration: found.registration ?? "",
+      firstname: found.firstname ?? "",
+      lastname: found.lastname ?? "",
+      siid: found.siid ? found.siid.toString() : "",
+    },
+  }));
 
   const saveNew = async (target: NewRunTarget) => {
     const change = result()?.change;
@@ -297,24 +280,13 @@ export default function RunDetailDialog(props: {
               </Show>
 
               <Show when={isNew()}>
-                <div class="flex items-end gap-2">
-                  <div class="flex-1"><Field field="registration" label="Registration" /></div>
-                  <Button
-                    variant="secondary"
-                    onClick={loadRegistration}
-                    disabled={disabled() || loadingRegistration() || !registrationText()}
-                  >
-                    {loadingRegistration() ? "Loading..." : "Load"}
-                  </Button>
-                </div>
+                <RegistrationSearch eventId={props.eventId} disabled={disabled()} onSelect={fillRegistration} />
               </Show>
 
               <div class="grid grid-cols-2 gap-3">
                 <Field field="lastname" label="Last name" />
                 <Field field="firstname" label="First name" />
-                <Show when={!isNew()}>
-                  <Field field="registration" label="Registration" />
-                </Show>
+                <Field field="registration" label="Registration" />
                 <Field field="siid" label="SI" />
                 <Show
                   when={props.startSlots}

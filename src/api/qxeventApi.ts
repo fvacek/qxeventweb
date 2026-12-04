@@ -24,9 +24,9 @@ import {
   type EventRecord,
   type EventTableRecord,
 } from "~/schema/event-record-schema";
-import { CONFIG_QUERY, RENTED_CARDS_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery } from "./sql";
+import { CONFIG_QUERY, RENTED_CARDS_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, searchRegistrationsQuery } from "./sql";
 
-export type Registration = { firstname?: string; lastname?: string; siid?: number };
+export type Registration = { registration?: string; firstname?: string; lastname?: string; siid?: number };
 
 /**
  * Typed qxeventd API over the current broker connection: each method makes the RPC call
@@ -152,6 +152,17 @@ export function useQxEventApi() {
         lastname: table.get(0, "lastname")?.toString(),
         siid: optionalNumber(table.get(0, "siid")),
       };
+    },
+
+    /** Registrations matching a part of the name or registration, the best ones first. */
+    searchRegistrations: async (eventId: number, text: string): Promise<Registration[]> => {
+      const table = createSqlTable(await query(eventId, searchRegistrationsQuery(text)));
+      return Array.from({ length: table.rowCount() }, (_, i) => ({
+        registration: table.get(i, "registration")?.toString(),
+        firstname: table.get(i, "firstname")?.toString(),
+        lastname: table.get(i, "lastname")?.toString(),
+        siid: optionalNumber(table.get(i, "siid")),
+      }));
     },
 
     /** Creates (no `changeId`) or updates a late entry. */
