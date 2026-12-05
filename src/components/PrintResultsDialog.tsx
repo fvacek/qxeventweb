@@ -5,10 +5,10 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { showToast } from "~/components/ui/toast";
 import { createLiveRows, errorMessage } from "~/lib/reactive";
-import { printHtml } from "~/lib/printHtml";
+import { downloadFile, fileName, printHtml } from "~/lib/printHtml";
 import { resultsPrintHtml } from "~/lib/resultsPrint";
 
-/** Picks the classes of the stage and prints their results, or saves them to PDF from the print dialog. */
+/** Picks the classes of the stage and prints their results (or saves them to PDF from the print dialog), or saves them as an HTML page. */
 export default function PrintResultsDialog(props: {
   open: boolean;
   onClose: () => void;
@@ -22,7 +22,7 @@ export default function PrintResultsDialog(props: {
   const { status } = useWsClient();
 
   const [selected, setSelected] = createSignal<Set<number>>(new Set());
-  const [printing, setPrinting] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
 
   const classes = createLiveRows({
     args: () => {
@@ -40,11 +40,14 @@ export default function PrintResultsDialog(props: {
     setSelected(next);
   };
 
-  const print = async () => {
+  const canGenerate = () => !busy() && selected().size > 0 && status() === "Connected";
+
+  /** Builds the results document of the picked classes and prints it, or saves it as an HTML file. */
+  const generate = async (output: "print" | "html") => {
     const stage = props.stage;
     if (stage === undefined) return;
     const picked = classes.rows().filter(c => selected().has(c.id));
-    setPrinting(true);
+    setBusy(true);
     try {
       const results = await api.listStageResults(props.eventId, picked.map(c => c.id), stage);
       const title = props.eventName || "Results";
@@ -56,15 +59,17 @@ export default function PrintResultsDialog(props: {
       const html = resultsPrintHtml({
         title,
         subtitle,
-        footer: `Printed ${new Date().toLocaleString()}`,
+        footer: `Generated ${new Date().toLocaleString()}`,
         classes: picked.map(c => ({ name: c.name, rows: results.get(c.id) ?? [] })),
       });
+      const fileTitle = props.stageCount > 1 ? `${title} - E${stage} results` : `${title} - results`;
       props.onClose();
-      await printHtml(html, props.stageCount > 1 ? `${title} - E${stage} results` : `${title} - results`);
+      if (output === "print") await printHtml(html, fileTitle);
+      else downloadFile(html, `${fileName(fileTitle)}.html`, "text/html");
     } catch (error) {
-      showToast({ title: "Print results error", description: errorMessage(error), variant: "destructive" });
+      showToast({ title: "Results error", description: errorMessage(error), variant: "destructive" });
     } finally {
-      setPrinting(false);
+      setBusy(false);
     }
   };
 
@@ -99,8 +104,9 @@ export default function PrintResultsDialog(props: {
 
         <DialogFooter>
           <Button variant="outline" onClick={props.onClose}>Cancel</Button>
-          <Button onClick={print} disabled={printing() || selected().size === 0 || status() !== "Connected"}>
-            {printing() ? "Loading..." : "Print"}
+          <Button variant="outline" onClick={() => generate("html")} disabled={!canGenerate()}>Save HTML</Button>
+          <Button onClick={() => generate("print")} disabled={!canGenerate()}>
+            {busy() ? "Loading..." : "Print"}
           </Button>
         </DialogFooter>
       </DialogContent>

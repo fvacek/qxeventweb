@@ -32,3 +32,18 @@ export function printHtml(html: string, title: string): Promise<void> {
     document.body.appendChild(iframe);
   });
 }
+
+/** Makes a file name of the text by replacing the characters not allowed on common file systems. */
+export function fileName(text: string): string {
+  return text.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim() || "file";
+}
+
+/** Saves the text as a file through the browser's download. */
+export function downloadFile(content: string, name: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type: `${type};charset=utf-8` }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url));
+}

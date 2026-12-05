@@ -68,14 +68,18 @@ const STYLE = `
   .empty { font-style: italic; }
   footer { margin-top: 4mm; border-top: 0.5pt solid #000; padding-top: 1mm; font-size: 8pt; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @media screen {
+    body { max-width: 190mm; margin: 0 auto; padding: 8mm 4mm; }
+  }
 `;
 
-/** Standalone HTML document of the results, one table per class, for printing. */
+/** Standalone HTML document of the results, one table per class, for printing or publishing as a web page. */
 export function resultsPrintHtml(print: ResultsPrint): string {
   return `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(print.title)}</title>
   <style>${STYLE}</style>
 </head>
