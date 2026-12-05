@@ -6,6 +6,7 @@ import { Table, type TableColumn } from "~/components/ui/table";
 import { showToast } from "~/components/ui/toast";
 import { ClassSelector } from "~/components/ClassSelector";
 import { createFreeStartGaps } from "~/components/freeStartGaps";
+import PrintResultsDialog from "~/components/PrintResultsDialog";
 import RunDetailDialog from "~/components/RunDetailDialog";
 import { createStartTimeDrag } from "~/components/startTimeDrag";
 import { ResultStatusBadge } from "~/components/ResultStatusBadge";
@@ -15,7 +16,7 @@ import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { formatResultTime, isFinished, runStatus } from "~/lib/results";
 import type { NewRunTarget } from "~/lib/runEdit";
 import { applyRecChngToRuns, type RunRow } from "~/lib/runs";
-import type { EventConfig } from "~/lib/eventConfig";
+import { eventDate, eventName, type EventConfig } from "~/lib/eventConfig";
 import type { EventRecord } from "~/schema/event-record-schema";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 import type { Listen } from "~/lib/emitter";
@@ -216,6 +217,8 @@ export default function RunsTab(props: {
     },
   ];
 
+  const [printOpen, setPrintOpen] = createSignal(false);
+
   const scheduleReload = createDebounced(live.reload, RUNS_RELOAD_DELAY_MS);
 
   props.onRecchng(recchng => {
@@ -238,6 +241,9 @@ export default function RunsTab(props: {
           <div class="flex gap-2 justify-end">
             <Button onClick={openNewRun} disabled={!canEdit() || classId() === undefined || status() !== "Connected"}>
               New entry
+            </Button>
+            <Button variant="outline" onClick={() => setPrintOpen(true)} disabled={workingStage() === undefined || status() !== "Connected"}>
+              Print results
             </Button>
             <Button
               variant="outline"
@@ -276,6 +282,16 @@ export default function RunsTab(props: {
             renderGap={renderFreeStarts}
           />
         </div>
+
+        <PrintResultsDialog
+          open={printOpen()}
+          onClose={() => setPrintOpen(false)}
+          eventId={props.eventId}
+          stage={workingStage()}
+          stageCount={props.eventConfig().stageCount}
+          eventName={eventName(props.eventConfig(), props.eventRecord())}
+          eventDate={eventDate(props.eventConfig(), props.eventRecord())}
+        />
 
         <RunDetailDialog
           eventId={props.eventId}

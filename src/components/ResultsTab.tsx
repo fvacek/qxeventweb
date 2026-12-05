@@ -8,7 +8,7 @@ import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import type { ClassDef } from "~/lib/classDef";
 import { createDebounced, createLiveRows } from "~/lib/reactive";
 import { formatStartTime, fullName } from "~/lib/runnerEntry";
-import { applyRecChngToResults, formatResultTime, isFinished, isOnCourse, resultStatus, type ResultRow } from "~/lib/results";
+import { applyRecChngToResults, bestTimems, formatLoss, formatResultTime, isFinished, isOnCourse, resultStatus, type ResultRow } from "~/lib/results";
 import type { EventConfig } from "~/lib/eventConfig";
 import type { RecChng } from "~/schema/rpc-sql-schema";
 import type { Listen } from "~/lib/emitter";
@@ -69,14 +69,7 @@ export default function ResultsTab(props: {
     return estimated === undefined ? "" : <span class="opacity-50">{formatResultTime(estimated)}</span>;
   };
 
-  const bestTimems = createMemo(() => results().find(row => row.order !== undefined)?.timems);
-
-  const formatLoss = (row: ResultRow): string => {
-    if (resultStatus(row) !== "OK") return "";
-    const best = bestTimems();
-    if (best === undefined || row.timems === best) return "";
-    return `+${formatResultTime(row.timems - best)}`;
-  };
+  const best = createMemo(() => bestTimems(results()));
 
   const resultColumns: TableColumn<ResultRow>[] = [
     {
@@ -118,7 +111,7 @@ export default function ResultsTab(props: {
     {
       key: "loss",
       header: "Loss",
-      cell: formatLoss,
+      cell: (row) => formatLoss(row, best()),
       sortable: false,
       align: "right",
       width: "64px",

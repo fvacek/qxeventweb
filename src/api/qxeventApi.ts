@@ -8,7 +8,7 @@ import { createSqlTable } from "~/lib/SqlTable";
 import { makeMapRecursive, rpcMapToObject } from "~/lib/utils";
 import { parseEventConfig, type EventConfig } from "~/lib/eventConfig";
 import { parseClassDefs, type ClassDef } from "~/lib/classDef";
-import { optionalNumber, parseResultRows, rankResults, type ResultRow } from "~/lib/results";
+import { optionalNumber, parseClassResultRows, parseResultRows, rankResults, type ResultRow } from "~/lib/results";
 import { deleteCompetitorRpcParams, insertCompetitorRpcParams, insertCompetitorRunsRpcParams, saveCompetitorRunsRpcParams, swapStartsRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
 import { parseRunRows, parseStageRunRows, sortRuns, type RunRow } from "~/lib/runs";
 import { lateEntryRpcParams, parseRunnerEntryRows, parseRunnerRows, type LateEntry, type RunnerEntryRow } from "~/lib/runnerEntry";
@@ -24,7 +24,7 @@ import {
   type EventRecord,
   type EventTableRecord,
 } from "~/schema/event-record-schema";
-import { CONFIG_QUERY, RENTED_CARDS_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, competitorRunsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, searchRegistrationsQuery } from "./sql";
+import { CONFIG_QUERY, RENTED_CARDS_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, competitorRunsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, searchRegistrationsQuery, stageResultsQuery } from "./sql";
 
 export type Registration = { registration?: string; firstname?: string; lastname?: string; siid?: number };
 
@@ -90,6 +90,10 @@ export function useQxEventApi() {
     /** Ranked results, see `rankResults`. */
     listResults: async (eventId: number, classId: number, stage: number): Promise<ResultRow[]> =>
       rankResults(parseResultRows(await query(eventId, resultsQuery(classId, stage)))),
+
+    /** Ranked results of the classes by class ID, a class without runners is missing. */
+    listStageResults: async (eventId: number, classIds: number[], stage: number): Promise<Map<number, ResultRow[]>> =>
+      classIds.length === 0 ? new Map() : parseClassResultRows(await query(eventId, stageResultsQuery(classIds, stage))),
 
     /** Runs of the Runs tab sorted by start time. */
     listClassRuns: async (eventId: number, classId: number, stage: number): Promise<RunRow[]> =>

@@ -84,6 +84,19 @@ export function resultsQuery(classId: number, stage: number): string {
       AND runs.isRunning = true`;
 }
 
+/** Running runs of the classes in the stage with their result fields and `class_id`; see `parseClassResultRows`. */
+export function stageResultsQuery(classIds: number[], stage: number): string {
+  if (classIds.length === 0) throw new Error("No class to query the results of");
+  return `SELECT runs.id, runs.starttimems, runs.timems, ${RUN_FLAG_COLUMNS},
+      competitors.id as competitor_id, competitors.firstname, competitors.lastname, competitors.registration,
+      competitors.classid AS class_id
+    FROM runs
+    INNER JOIN competitors ON runs.competitorid = competitors.id
+    WHERE runs.stageid = ${sqlInt(stage)}
+      AND competitors.classid IN (${classIds.map(sqlInt).join(", ")})
+      AND runs.isRunning = true`;
+}
+
 /** Columns of the runs table in the Runs tab queries, see `parseRunRows`. */
 const RUN_COLUMNS = `runs.id, runs.isrunning, runs.siid, runs.starttimems, runs.finishtimems, runs.penaltytimems, runs.timems, ${RUN_FLAG_COLUMNS},
       ${CARD_FLAGS.map(flag => `runs.${flag}`).join(", ")}`;

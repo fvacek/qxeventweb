@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SqlOperation } from "~/schema/rpc-sql-schema";
-import { applyRecChngToResults, rankResults, resultStatus, runStatus, type ResultRow } from "./results";
+import { applyRecChngToResults, bestTimems, formatLoss, parseClassResultRows, rankResults, resultStatus, RUN_FLAGS, runStatus, type ResultRow } from "./results";
 
 const row = (id: number, timems: number, starttimems: number, disqualifiedbyorganizer = false): ResultRow =>
   ({ id, timems, starttimems, disqualifiedbyorganizer, competitor_id: id + 100 });
@@ -98,5 +98,39 @@ describe("resultStatus", () => {
     const result = rankResults([{ ...row(1, 50000, 0), notcompeting: true }, { ...row(2, 55000, 0), mispunch: true }, row(3, 60000, 0), row(4, 0, 1000)]);
     expect(ids(result)).toEqual([3, 4, 1, 2]);
     expect(result.map(r => r.order)).toEqual([1, undefined, undefined, undefined]);
+  });
+});
+
+describe("formatLoss", () => {
+  it("shows the loss of the ranked runners after the winner", () => {
+    const result = rows();
+    const best = bestTimems(result);
+    expect(best).toBe(60000);
+    expect(result.map(r => formatLoss(r, best))).toEqual(["", "+0:10", "", "", ""]);
+  });
+
+  it("is empty when nobody is ranked", () => {
+    expect(bestTimems([row(4, 0, 2000)])).toBeUndefined();
+  });
+});
+
+describe("parseClassResultRows", () => {
+  // Columns of `stageResultsQuery`.
+  const names = ["id", "starttimems", "timems", ...RUN_FLAGS, "competitor_id", "firstname", "lastname", "registration", "class_id"];
+  const tableRow = (values: Record<string, unknown>) => names.map(name => values[name] ?? null);
+
+  it("groups the rows by class and ranks each class", () => {
+    const result = {
+      fields: names.map(name => ({ name })),
+      rows: [
+        tableRow({ id: 1, timems: 70000, competitor_id: 101, lastname: "B", class_id: 7 }),
+        tableRow({ id: 2, timems: 60000, competitor_id: 102, lastname: "A", class_id: 7 }),
+        tableRow({ id: 3, timems: 50000, competitor_id: 103, lastname: "C", class_id: 8 }),
+      ],
+    };
+    const byClass = parseClassResultRows(result as never);
+    expect([...byClass.keys()]).toEqual([7, 8]);
+    expect(byClass.get(7)?.map(r => [r.id, r.order])).toEqual([[2, 1], [1, 2]]);
+    expect(byClass.get(8)?.map(r => [r.id, r.order])).toEqual([[3, 1]]);
   });
 });

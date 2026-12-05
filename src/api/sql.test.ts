@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classRunsQuery, classesQuery, competitorRunIdsQuery, competitorRunsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, globPattern, searchRegistrationsQuery, sqlQuotedString } from "./sql";
+import { classRunsQuery, classesQuery, competitorRunIdsQuery, competitorRunsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, globPattern, searchRegistrationsQuery, sqlQuotedString, stageResultsQuery } from "./sql";
 
 describe("sqlQuotedString", () => {
   it("doubles single quotes", () => {
@@ -76,5 +76,13 @@ describe("searchRegistrationsQuery", () => {
   it("quotes the text and rejects an empty one", () => {
     expect(searchRegistrationsQuery("1'2")).toContain("'*1''2*'");
     expect(() => searchRegistrationsQuery("  ")).toThrow();
+  });
+});
+
+describe("stageResultsQuery", () => {
+  it("lists the classes and rejects no class or a non-integer ID", () => {
+    expect(stageResultsQuery([3, 7], 2)).toContain("competitors.classid IN (3, 7)");
+    expect(() => stageResultsQuery([], 2)).toThrow();
+    expect(() => stageResultsQuery([1.5], 2)).toThrow();
   });
 });

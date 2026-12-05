@@ -69,6 +69,17 @@ export function parseResultRows(result: RpcValue): ResultRow[] {
   return Array.from({ length: table.rowCount() }, (_, i) => parseRunFields(table, i));
 }
 
+/** Results of `stageResultsQuery` by class ID, ranked. */
+export function parseClassResultRows(result: RpcValue): Map<number, ResultRow[]> {
+  const table = createSqlTable(result);
+  const byClass = new Map<number, ResultRow[]>();
+  for (let i = 0; i < table.rowCount(); i++) {
+    const classId = Number(table.get(i, "class_id"));
+    byClass.set(classId, [...byClass.get(classId) ?? [], parseRunFields(table, i)]);
+  }
+  return new Map([...byClass].map(([classId, rows]) => [classId, rankResults(rows)]));
+}
+
 export function isFinished(row: ResultRow): boolean {
   return row.timems > 0;
 }
@@ -94,6 +105,17 @@ export function runStatus(row: ResultRow): ResultStatus | undefined {
 export function resultStatus(row: ResultRow): ResultStatus | undefined {
   const status = runStatus(row);
   return status === "NC" && !isFinished(row) ? undefined : status;
+}
+
+/** Run time of the class winner, undefined when nobody is ranked; the rows have to be ranked. */
+export function bestTimems(rows: ResultRow[]): number | undefined {
+  return rows.find(row => row.order !== undefined)?.timems;
+}
+
+/** Time lost on the winner as `+m:ss`, empty for the winner and the not ranked runners. */
+export function formatLoss(row: ResultRow, best: number | undefined): string {
+  if (resultStatus(row) !== "OK" || best === undefined || row.timems === best) return "";
+  return `+${formatResultTime(row.timems - best)}`;
 }
 
 export function isOnCourse(row: ResultRow): boolean {
