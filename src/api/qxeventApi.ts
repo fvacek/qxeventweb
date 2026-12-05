@@ -10,7 +10,7 @@ import { parseEventConfig, type EventConfig } from "~/lib/eventConfig";
 import { parseClassDefs, type ClassDef } from "~/lib/classDef";
 import { optionalNumber, parseResultRows, rankResults, type ResultRow } from "~/lib/results";
 import { deleteCompetitorRpcParams, deleteRunRpcParams, insertCompetitorRpcParams, insertRunRpcParams, swapStartsRpcParams, updateCompetitorRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
-import { parseRunRows, sortRuns, type RunRow } from "~/lib/runs";
+import { parseRunRows, parseStageRunRows, sortRuns, type RunRow } from "~/lib/runs";
 import { lateEntryRpcParams, parseRunnerEntryRows, parseRunnerRows, type LateEntry, type RunnerEntryRow } from "~/lib/runnerEntry";
 import {
   ApiTokenParamSchema,
@@ -24,7 +24,7 @@ import {
   type EventRecord,
   type EventTableRecord,
 } from "~/schema/event-record-schema";
-import { CONFIG_QUERY, RENTED_CARDS_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, searchRegistrationsQuery } from "./sql";
+import { CONFIG_QUERY, RENTED_CARDS_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, competitorRunsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, searchRegistrationsQuery } from "./sql";
 
 export type Registration = { registration?: string; firstname?: string; lastname?: string; siid?: number };
 
@@ -123,6 +123,10 @@ export function useQxEventApi() {
       const table = createSqlTable(await query(eventId, RENTED_CARDS_QUERY));
       return Array.from({ length: table.rowCount() }, (_, i) => parse(number(), table.get(i, "siid")));
     },
+
+    /** The competitor's runs by stage ID, without the competitor's name and registration. */
+    listCompetitorRuns: async (eventId: number, competitorId: number): Promise<Map<number, RunRow>> =>
+      parseStageRunRows(await query(eventId, competitorRunsQuery(competitorId))),
 
     /** IDs of the competitor's runs in all the stages. */
     listCompetitorRunIds: async (eventId: number, competitorId: number): Promise<number[]> => {

@@ -43,13 +43,20 @@ export function optionalNumber(value: unknown): number | undefined {
 }
 
 /** Parses the run and competitor fields common to `resultsQuery` and `classRunsQuery`. */
-export function parseRunFields(table: SqlTable, i: number): Omit<ResultRow, "order"> {
+/** Fields of the run itself, without the competitor's name and registration. */
+export function parseRunColumns(table: SqlTable, i: number): Omit<ResultRow, "order" | "firstname" | "lastname" | "registration"> {
   return {
     id: Number(table.get(i, "id")),
     starttimems: optionalNumber(table.get(i, "starttimems")),
     timems: Number(table.get(i, "timems") ?? 0),
     ...Object.fromEntries(RUN_FLAGS.map(flag => [flag, toBoolean(table.get(i, flag))])),
     competitor_id: Number(table.get(i, "competitor_id")),
+  };
+}
+
+export function parseRunFields(table: SqlTable, i: number): Omit<ResultRow, "order"> {
+  return {
+    ...parseRunColumns(table, i),
     firstname: table.get(i, "firstname")?.toString(),
     lastname: table.get(i, "lastname")?.toString(),
     registration: table.get(i, "registration")?.toString(),

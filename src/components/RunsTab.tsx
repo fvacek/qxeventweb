@@ -283,7 +283,9 @@ export default function RunsTab(props: {
           row={detailRun()}
           newRun={newRun()}
           className={newRun()?.className ?? classDef()?.name}
-          stageStart={stageStart()}
+          stageId={newRun()?.stageId ?? workingStage() ?? 1}
+          stageCount={newRun()?.stageCount ?? props.eventConfig().stageCount}
+          stageStart={stageId => props.eventConfig().stages[stageId - 1]?.stageStart}
           startSlots={startSlots()}
           rentedCards={rentedCards()}
           onClose={() => {

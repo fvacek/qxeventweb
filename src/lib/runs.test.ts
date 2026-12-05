@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SqlOperation, type RecChng } from "~/schema/rpc-sql-schema";
-import { runStatus } from "./results";
-import { applyRecChngToRuns, canMoveStart, cardRentStatus, slotsBetweenRuns, sortRuns, type RunRow } from "./runs";
+import { RUN_FLAGS, runStatus } from "./results";
+import { applyRecChngToRuns, canMoveStart, CARD_FLAGS, cardRentStatus, parseStageRunRows, slotsBetweenRuns, sortRuns, type RunRow } from "./runs";
 
 const row = (id: number, starttimems: number | undefined, timems = 0): RunRow =>
   ({ id, isrunning: true, siid: id * 1000, starttimems, timems, competitor_id: id + 100 });
@@ -84,5 +84,27 @@ describe("canMoveStart", () => {
     expect(canMoveStart(row(1, 1000, 60000))).toBe(false);
     expect(canMoveStart({ ...row(1, 1000), finishtimems: 61000 })).toBe(false);
     expect(canMoveStart({ ...row(1, 1000), notstart: true })).toBe(false);
+  });
+});
+
+describe("parseStageRunRows", () => {
+  // Columns of `competitorRunsQuery`, without the competitor's fields.
+  const names = ["id", "isrunning", "siid", "starttimems", "finishtimems", "penaltytimems", "timems", ...RUN_FLAGS, ...CARD_FLAGS, "competitor_id", "stageid"];
+  const row = (values: Record<string, unknown>) => names.map(name => values[name] ?? null);
+
+  it("maps the runs by stage without the competitor columns, the first run of a stage wins", () => {
+    const result = {
+      fields: names.map(name => ({ name })),
+      rows: [
+        row({ id: 11, isrunning: true, siid: 1234, starttimems: 60000, timems: 0, cardlent: true, competitor_id: 5, stageid: 1 }),
+        row({ id: 12, isrunning: false, timems: 0, competitor_id: 5, stageid: 2 }),
+        row({ id: 13, isrunning: true, timems: 0, competitor_id: 5, stageid: 2 }),
+      ],
+    };
+    const runs = parseStageRunRows(result as never);
+    expect([...runs.keys()]).toEqual([1, 2]);
+    expect(runs.get(1)).toMatchObject({ id: 11, isrunning: true, siid: 1234, starttimems: 60000, cardlent: true, competitor_id: 5 });
+    expect(runs.get(1)?.lastname).toBeUndefined();
+    expect(runs.get(2)).toMatchObject({ id: 12, isrunning: false });
   });
 });

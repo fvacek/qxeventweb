@@ -84,11 +84,17 @@ export function resultsQuery(classId: number, stage: number): string {
       AND runs.isRunning = true`;
 }
 
+/** Columns of the runs table in the Runs tab queries, see `parseRunRows`. */
+const RUN_COLUMNS = `runs.id, runs.isrunning, runs.siid, runs.starttimems, runs.finishtimems, runs.penaltytimems, runs.timems, ${RUN_FLAG_COLUMNS},
+      ${CARD_FLAGS.map(flag => `runs.${flag}`).join(", ")}`;
+
+/** SELECT list of the Runs tab queries with the competitor, see `parseRunRows`. */
+const COMPETITOR_AND_RUN_COLUMNS = `${RUN_COLUMNS},
+      competitors.id AS competitor_id, competitors.firstname, competitors.lastname, competitors.registration`;
+
 /** All runs of a class in the stage for the Runs tab, also the not running ones; see `parseRunRows`. */
 export function classRunsQuery(classId: number, stage: number): string {
-  return `SELECT runs.id, runs.isrunning, runs.siid, runs.starttimems, runs.finishtimems, runs.penaltytimems, runs.timems, ${RUN_FLAG_COLUMNS},
-      ${CARD_FLAGS.map(flag => `runs.${flag}`).join(", ")},
-      competitors.id AS competitor_id, competitors.firstname, competitors.lastname, competitors.registration
+  return `SELECT ${COMPETITOR_AND_RUN_COLUMNS}
     FROM runs
     INNER JOIN competitors ON runs.competitorid = competitors.id
     WHERE runs.stageid = ${sqlInt(stage)}
@@ -97,6 +103,17 @@ export function classRunsQuery(classId: number, stage: number): string {
 
 /** SI numbers in the event's table of rented cards. */
 export const RENTED_CARDS_QUERY = "SELECT siid FROM lentcards WHERE NOT ignored";
+
+/**
+ * The competitor's runs in all the stages with the stage ID, see `parseStageRunRows`. Without the competitor's fields,
+ * they are the same in every stage and the caller has them already.
+ */
+export function competitorRunsQuery(competitorId: number): string {
+  return `SELECT ${RUN_COLUMNS}, runs.competitorid AS competitor_id, runs.stageid
+    FROM runs
+    WHERE runs.competitorid = ${sqlInt(competitorId)}
+    ORDER BY runs.stageid, runs.id`;
+}
 
 /** IDs of the competitor's runs in all the stages. */
 export function competitorRunIdsQuery(competitorId: number): string {

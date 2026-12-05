@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classRunsQuery, classesQuery, competitorRunIdsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, globPattern, searchRegistrationsQuery, sqlQuotedString } from "./sql";
+import { classRunsQuery, classesQuery, competitorRunIdsQuery, competitorRunsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, globPattern, searchRegistrationsQuery, sqlQuotedString } from "./sql";
 
 describe("sqlQuotedString", () => {
   it("doubles single quotes", () => {
@@ -27,6 +27,9 @@ describe("queries", () => {
   it("select runs of the competitor in all the stages", () => {
     expect(competitorRunIdsQuery(101)).toContain("WHERE competitorid = 101");
     expect(() => competitorRunIdsQuery(NaN)).toThrow();
+    expect(competitorRunsQuery(101)).toContain("WHERE runs.competitorid = 101");
+    expect(competitorRunsQuery(101)).toContain("runs.stageid");
+    expect(() => competitorRunsQuery(NaN)).toThrow();
   });
 
   it("leave out the not running runs except in the Runs tab", () => {
