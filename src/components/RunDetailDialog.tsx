@@ -359,7 +359,7 @@ export default function RunDetailDialog(props: {
           </label>
         </fieldset>
 
-        <dl class="text-sm">
+        <dl class="grid grid-cols-2 gap-x-6 text-sm">
           <DetailItem label="Status">
             <Show when={runStatus(stageResult())} fallback="—">
               {(status) => <ResultStatusBadge status={status()} />}
@@ -434,7 +434,7 @@ export default function RunDetailDialog(props: {
                 </For>
               </Tabs>
 
-              <dl class="text-sm">
+              <dl class="grid grid-cols-2 gap-x-6 text-sm">
                 <DetailItem label="Class">{props.className || "—"}</DetailItem>
                 <Show when={!isNew()}>
                   <DetailItem label="Competitor ID">{row().competitor_id}</DetailItem>
