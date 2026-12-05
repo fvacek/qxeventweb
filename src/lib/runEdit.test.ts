@@ -1,6 +1,6 @@
 import { toCpon } from "libshv-js";
 import { describe, expect, it } from "vitest";
-import { applyRunEdit, deleteCompetitorRpcParams, deleteRunRpcParams, insertCompetitorRpcParams, insertRunRpcParams, NEW_RUN_ROW, parseResultTime, parseTimeOfDay, swapStartsRpcParams, updateCompetitorRpcParams, updateRunRpcParams, type RunEdit } from "./runEdit";
+import { applyRunEdit, deleteCompetitorRpcParams, dropChangedEdits, expectedRunValues, insertCompetitorRpcParams, insertCompetitorRunsRpcParams, NEW_RUN_ROW, parseResultTime, parseTimeOfDay, saveCompetitorRunsRpcParams, swapStartsRpcParams, updateRunRpcParams, type RunEdit } from "./runEdit";
 import type { RunRow } from "./runs";
 
 const stageStart = new Date(2026, 5, 1, 10, 0, 0);
@@ -89,30 +89,59 @@ describe("applyRunEdit", () => {
   });
 });
 
-describe("insertRunRpcParams and insertCompetitorRpcParams", () => {
+describe("insertCompetitorRpcParams and insertCompetitorRunsRpcParams", () => {
   it("sends the filled fields without the record ID", () => {
     const { change, errors } = apply({ lastname: "Dvorak", firstname: "", siid: "5", starttimems: "10:05:00" }, {}, NEW_RUN_ROW);
     expect(errors).toStrictEqual({});
     expect(toCpon(insertCompetitorRpcParams(7, change.competitor))).toBe('{"competitor":{"classid":7,"lastname":"Dvorak"},"op":"Insert"}');
-    expect(toCpon(insertRunRpcParams(2, 3, change.run))).toBe(
-      '{"run":{"competitorid":2,"stageid":3,"siid":5,"starttimems":300000},"op":"Insert"}');
+    expect(toCpon(insertCompetitorRunsRpcParams(2, [{ stageId: 3, run: change.run }]))).toBe(
+      '{"commands":[{"Create":{"table":"runs","record":{"competitorid":2,"stageid":3,"siid":5,"starttimems":300000}}}]}');
+  });
+
+  it("sets the competitor fields again in a repeated save", () => {
+    expect(toCpon(insertCompetitorRunsRpcParams(2, [], { lastname: "Dvorak", firstname: undefined }))).toBe(
+      '{"commands":[{"Update":{"table":"competitors","id":2,"record":{"lastname":"Dvorak","firstname":null},"expected":{}}}]}');
   });
 });
 
-describe("updateRunRpcParams and updateCompetitorRpcParams", () => {
+describe("updateRunRpcParams", () => {
   it("sends cleared fields as null and omits the unchanged ones", () => {
-    const { change } = apply({ lastname: "Dvorak", registration: "", siid: "", finishtimems: "10:40:00" }, { mispunch: true });
+    const { change } = apply({ siid: "", finishtimems: "10:40:00" }, { mispunch: true });
     expect(toCpon(updateRunRpcParams(1, change.run))).toBe(
       '{"run_id":1,"run":{"siid":null,"finishtimems":2400000,"timems":2100000,"mispunch":true},"op":"Update"}');
-    expect(toCpon(updateCompetitorRpcParams(101, change.competitor))).toBe(
-      '{"competitor_id":101,"competitor":{"lastname":"Dvorak","registration":null},"op":"Update"}');
   });
 });
 
-describe("deleteRunRpcParams and deleteCompetitorRpcParams", () => {
-  it("sends the record ID only", () => {
-    expect(toCpon(deleteRunRpcParams(1))).toBe('{"run_id":1,"op":"Delete"}');
-    expect(toCpon(deleteCompetitorRpcParams(101))).toBe('{"competitor_id":101,"op":"Delete"}');
+describe("expectedRunValues", () => {
+  it("expects the changed columns as they were read", () => {
+    expect(expectedRunValues(row, { siid: 5, mispunch: true, cardlent: true })).toStrictEqual({ siid: 777, mispunch: false, cardlent: false });
+  });
+
+  it("expects all the times when one of them changes", () => {
+    expect(expectedRunValues(row, { starttimems: 0 })).toStrictEqual({ starttimems: 5 * MIN, finishtimems: 35 * MIN + 250, timems: 30 * MIN + 250 });
+  });
+
+  it("doesn't expect a zero run time, it can be null in the DB", () => {
+    const notFinished = { ...row, finishtimems: undefined, timems: 0 };
+    expect(expectedRunValues(notFinished, { timems: 60000 })).toStrictEqual({ starttimems: 5 * MIN, finishtimems: undefined });
+  });
+});
+
+describe("saveCompetitorRunsRpcParams", () => {
+  it("updates the changed records only, expecting their values as read", () => {
+    const { change } = apply({ lastname: "Dvorak", registration: "", siid: "5" });
+    const other = { ...row, id: 2 };
+    expect(toCpon(saveCompetitorRunsRpcParams({ row, change: change.competitor }, [{ row, change: change.run }, { row: other, change: {} }]))).toBe(
+      '{"commands":[{"Update":{"table":"competitors","id":101,"record":{"lastname":"Dvorak","registration":null},'
+      + '"expected":{"lastname":"Novak","registration":"ABC1234"}}},'
+      + '{"Update":{"table":"runs","id":1,"record":{"siid":5},"expected":{"siid":777}}}]}');
+  });
+});
+
+describe("deleteCompetitorRpcParams", () => {
+  it("deletes the runs before the competitor", () => {
+    expect(toCpon(deleteCompetitorRpcParams(101, [1, 2]))).toBe(
+      '{"commands":[{"Delete":{"table":"runs","id":1}},{"Delete":{"table":"runs","id":2}},{"Delete":{"table":"competitors","id":101}}]}');
   });
 });
 
@@ -121,5 +150,16 @@ describe("swapStartsRpcParams", () => {
     expect(toCpon(swapStartsRpcParams({ id: 1, starttimems: 60000 }, { id: 2, starttimems: undefined }))).toBe(
       '{"commands":[{"Update":{"table":"runs","id":1,"record":{"starttimems":null},"expected":{"starttimems":60000}}},'
       + '{"Update":{"table":"runs","id":2,"record":{"starttimems":60000},"expected":{"starttimems":null}}}]}');
+  });
+});
+
+describe("dropChangedEdits", () => {
+  it("drops the edits of the fields changed by somebody else only", () => {
+    const edit: RunEdit = { text: { siid: "5", lastname: "Dvorak", starttimems: "10:06:00" }, flags: { mispunch: true, cardlent: true } };
+    const next = { ...row, siid: 6, starttimems: row.starttimems, firstname: "Petr", cardlent: true };
+    expect(dropChangedEdits(edit, row, next)).toStrictEqual({
+      edit: { text: { lastname: "Dvorak", starttimems: "10:06:00" }, flags: { mispunch: true } },
+      dropped: ["siid", "cardlent"],
+    });
   });
 });

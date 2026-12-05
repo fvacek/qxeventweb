@@ -1,4 +1,4 @@
-import { makeMap } from "libshv-js";
+import { makeMap, type RpcValue } from "libshv-js";
 import { formatStartTime } from "~/lib/runnerEntry";
 import { formatResultTime, isFinished, RUN_FLAGS, type RunFlag } from "~/lib/results";
 import { CARD_FLAGS, type CardFlag, type RunRow } from "~/lib/runs";
@@ -157,38 +157,110 @@ export function updateRunRpcParams(runId: number, run: RunChange["run"]) {
   return makeMap({ run_id: runId, run: makeMap(run), op: SqlOperation.Update });
 }
 
-/**
- * Params of qxeventd's `transactionBatch` swapping the start times of two runs. Both are changed or none of them,
- * it fails when the start time of any of them was changed in the meantime.
- */
-export function swapStartsRpcParams(a: Pick<RunRow, "id" | "starttimems">, b: Pick<RunRow, "id" | "starttimems">) {
-  const setStart = (id: number, starttimems: number | undefined, expected: number | undefined) => makeMap({
-    Update: makeMap({ table: "runs", id, record: makeMap({ starttimems }), expected: makeMap({ starttimems: expected }) }),
-  });
-  return makeMap({ commands: [setStart(a.id, b.starttimems, a.starttimems), setStart(b.id, a.starttimems, b.starttimems)] });
-}
-
-/** Params of qxeventd's `updateRun` inserting a run of the competitor. */
-export function insertRunRpcParams(competitorId: number, stageId: number, run: RunChange["run"]) {
-  return makeMap({ run: makeMap({ competitorid: competitorId, stageid: stageId, ...run }), op: SqlOperation.Insert });
-}
-
 /** Params of qxeventd's `updateCompetitor` inserting a competitor to the class. */
 export function insertCompetitorRpcParams(classId: number, competitor: RunChange["competitor"]) {
   return makeMap({ competitor: makeMap({ classid: classId, ...competitor }), op: SqlOperation.Insert });
 }
 
-/** Params of qxeventd's `updateCompetitor` changing an existing competitor. */
-export function updateCompetitorRpcParams(competitorId: number, competitor: RunChange["competitor"]) {
-  return makeMap({ competitor_id: competitorId, competitor: makeMap(competitor), op: SqlOperation.Update });
+type BatchRecord = Record<string, string | number | boolean | undefined>;
+
+/** `Update` command of qxeventd's `transactionBatch`, it fails when the record does not have the `expected` values. */
+function updateCommand(table: string, id: number, record: BatchRecord, expected: BatchRecord) {
+  return makeMap({ Update: makeMap({ table, id, record: makeMap(record), expected: makeMap(expected) }) });
 }
 
-/** Params of qxeventd's `updateRun` deleting a run. */
-export function deleteRunRpcParams(runId: number) {
-  return makeMap({ run_id: runId, op: SqlOperation.Delete });
+function createCommand(table: string, record: BatchRecord) {
+  return makeMap({ Create: makeMap({ table, record: makeMap(record) }) });
 }
 
-/** Params of qxeventd's `updateCompetitor` deleting a competitor. */
-export function deleteCompetitorRpcParams(competitorId: number) {
-  return makeMap({ competitor_id: competitorId, op: SqlOperation.Delete });
+function deleteCommand(table: string, id: number) {
+  return makeMap({ Delete: makeMap({ table, id }) });
+}
+
+const TIME_COLUMNS = ["starttimems", "finishtimems", "timems"] as const;
+
+/**
+ * Values the run must still have in the DB to apply the change: the changed columns, all the times when any of them
+ * changes, they depend on each other. The row has no null run time, 0 can be null in the DB too, so it is not checked.
+ * The penalty is not checked, it cannot be in a batch command.
+ */
+export function expectedRunValues(row: RunRow, run: RunChange["run"]): BatchRecord {
+  const columns = new Set(Object.keys(run) as (keyof RunChange["run"])[]);
+  if (TIME_COLUMNS.some(column => columns.has(column))) TIME_COLUMNS.forEach(column => columns.add(column));
+  if (!row.timems) columns.delete("timems");
+  return Object.fromEntries([...columns].map(column => [column, row[column] ?? (typeof run[column] === "boolean" ? false : undefined)]));
+}
+
+/** Values the competitor must still have in the DB to apply the change, the changed columns. */
+export function expectedCompetitorValues(row: RunRow, competitor: RunChange["competitor"]): BatchRecord {
+  return Object.fromEntries((Object.keys(competitor) as (keyof RunChange["competitor"])[]).map(column => [column, row[column]]));
+}
+
+/**
+ * Params of qxeventd's `transactionBatch` saving the competitor and their runs edited from the rows. Everything is saved
+ * or nothing, it fails when any changed value was changed by somebody else since the rows were read.
+ */
+export function saveCompetitorRunsRpcParams(
+  competitor: { row: RunRow; change: RunChange["competitor"] },
+  runs: { row: RunRow; change: RunChange["run"] }[],
+) {
+  const commands: RpcValue[] = Object.keys(competitor.change).length === 0 ? [] : [
+    updateCommand("competitors", competitor.row.competitor_id, competitor.change, expectedCompetitorValues(competitor.row, competitor.change)),
+  ];
+  for (const { row, change } of runs) {
+    if (Object.keys(change).length > 0) commands.push(updateCommand("runs", row.id, change, expectedRunValues(row, change)));
+  }
+  return makeMap({ commands });
+}
+
+/**
+ * Params of qxeventd's `transactionBatch` inserting the runs of a just inserted competitor, all of them or none.
+ * With `competitor`, its fields are set again, they may be changed since the competitor was inserted by a failed save.
+ */
+export function insertCompetitorRunsRpcParams(competitorId: number, runs: { stageId: number; run: RunChange["run"] }[], competitor?: RunChange["competitor"]) {
+  const commands: RpcValue[] = competitor ? [updateCommand("competitors", competitorId, competitor, {})] : [];
+  for (const { stageId, run } of runs) commands.push(createCommand("runs", { competitorid: competitorId, stageid: stageId, ...run }));
+  return makeMap({ commands });
+}
+
+/**
+ * Params of qxeventd's `transactionBatch` deleting the competitor with the runs, all of them or none.
+ * It fails when the competitor has another run, the competitor cannot be deleted then.
+ */
+export function deleteCompetitorRpcParams(competitorId: number, runIds: number[]) {
+  return makeMap({ commands: [...runIds.map(id => deleteCommand("runs", id)), deleteCommand("competitors", competitorId)] });
+}
+
+/**
+ * Params of qxeventd's `transactionBatch` swapping the start times of two runs. Both are changed or none of them,
+ * it fails when the start time of any of them was changed in the meantime.
+ */
+export function swapStartsRpcParams(a: Pick<RunRow, "id" | "starttimems">, b: Pick<RunRow, "id" | "starttimems">) {
+  return makeMap({ commands: [
+    updateCommand("runs", a.id, { starttimems: b.starttimems }, { starttimems: a.starttimems }),
+    updateCommand("runs", b.id, { starttimems: a.starttimems }, { starttimems: b.starttimems }),
+  ] });
+}
+
+/**
+ * Drops the edits of the fields changed between the `prev` and `next` row by somebody else, their new values are shown then.
+ * @returns the edit without them and the dropped fields
+ */
+export function dropChangedEdits(edit: RunEdit, prev: RunRow, next: RunRow): { edit: RunEdit; dropped: (RunTextField | RunEditFlag)[] } {
+  const text = { ...edit.text };
+  const flags = { ...edit.flags };
+  const dropped: (RunTextField | RunEditFlag)[] = [];
+  for (const field of Object.keys(text) as RunTextField[]) {
+    if (prev[field] !== next[field]) {
+      delete text[field];
+      dropped.push(field);
+    }
+  }
+  for (const flag of Object.keys(flags) as RunEditFlag[]) {
+    if ((prev[flag] ?? false) !== (next[flag] ?? false)) {
+      delete flags[flag];
+      dropped.push(flag);
+    }
+  }
+  return { edit: { text, flags }, dropped };
 }

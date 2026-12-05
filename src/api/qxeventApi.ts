@@ -9,7 +9,7 @@ import { makeMapRecursive, rpcMapToObject } from "~/lib/utils";
 import { parseEventConfig, type EventConfig } from "~/lib/eventConfig";
 import { parseClassDefs, type ClassDef } from "~/lib/classDef";
 import { optionalNumber, parseResultRows, rankResults, type ResultRow } from "~/lib/results";
-import { deleteCompetitorRpcParams, deleteRunRpcParams, insertCompetitorRpcParams, insertRunRpcParams, swapStartsRpcParams, updateCompetitorRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
+import { deleteCompetitorRpcParams, insertCompetitorRpcParams, insertCompetitorRunsRpcParams, saveCompetitorRunsRpcParams, swapStartsRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
 import { parseRunRows, parseStageRunRows, sortRuns, type RunRow } from "~/lib/runs";
 import { lateEntryRpcParams, parseRunnerEntryRows, parseRunnerRows, type LateEntry, type RunnerEntryRow } from "~/lib/runnerEntry";
 import {
@@ -105,18 +105,19 @@ export function useQxEventApi() {
       await call(config.eventApiPath(eventId), "transactionBatch", swapStartsRpcParams(a, b));
     },
 
-    /** Like `updateRun` for the competitor, the change shows in all the stages. */
-    updateCompetitor: async (eventId: number, competitorId: number, competitor: RunChange["competitor"]): Promise<void> => {
-      await call(config.eventApiPath(eventId), "updateCompetitor", updateCompetitorRpcParams(competitorId, competitor));
+    /** Saves the competitor and their runs in a single transaction, see `saveCompetitorRunsRpcParams`. */
+    saveCompetitorRuns: async (eventId: number, ...args: Parameters<typeof saveCompetitorRunsRpcParams>): Promise<void> => {
+      await call(config.eventApiPath(eventId), "transactionBatch", saveCompetitorRunsRpcParams(...args));
     },
 
     /** Adds a competitor to the class, @returns its ID. Their runs have to be inserted separately. */
     insertCompetitor: async (eventId: number, classId: number, competitor: RunChange["competitor"]): Promise<number> =>
       parse(number(), await call(config.eventApiPath(eventId), "updateCompetitor", insertCompetitorRpcParams(classId, competitor))),
 
-    /** Adds a run of the competitor in the stage, @returns its ID */
-    insertRun: async (eventId: number, competitorId: number, stageId: number, run: RunChange["run"]): Promise<number> =>
-      parse(number(), await call(config.eventApiPath(eventId), "updateRun", insertRunRpcParams(competitorId, stageId, run))),
+    /** Adds the runs of a just inserted competitor in a single transaction, see `insertCompetitorRunsRpcParams`. */
+    insertCompetitorRuns: async (eventId: number, ...args: Parameters<typeof insertCompetitorRunsRpcParams>): Promise<void> => {
+      await call(config.eventApiPath(eventId), "transactionBatch", insertCompetitorRunsRpcParams(...args));
+    },
 
     /** SI numbers in the event's table of rented cards. */
     listRentedCards: async (eventId: number): Promise<number[]> => {
@@ -134,13 +135,9 @@ export function useQxEventApi() {
       return Array.from({ length: table.rowCount() }, (_, i) => parse(number(), table.get(i, "id")));
     },
 
-    deleteRun: async (eventId: number, runId: number): Promise<void> => {
-      await call(config.eventApiPath(eventId), "updateRun", deleteRunRpcParams(runId));
-    },
-
-    /** Fails when the competitor still has a run, all of them have to be deleted first. */
-    deleteCompetitor: async (eventId: number, competitorId: number): Promise<void> => {
-      await call(config.eventApiPath(eventId), "updateCompetitor", deleteCompetitorRpcParams(competitorId));
+    /** Deletes the competitor with the runs in a single transaction, see `deleteCompetitorRpcParams`. */
+    deleteCompetitor: async (eventId: number, competitorId: number, runIds: number[]): Promise<void> => {
+      await call(config.eventApiPath(eventId), "transactionBatch", deleteCompetitorRpcParams(competitorId, runIds));
     },
 
     /** @param ownerId when set, only this user's late entries */

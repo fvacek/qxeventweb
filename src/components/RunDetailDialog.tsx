@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show, untrack, type JSX } from "solid-js";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -16,7 +16,7 @@ import { useQxEventApi, type Registration } from "~/api/qxeventApi";
 import { errorMessage } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
 import { runStatus } from "~/lib/results";
-import { applyRunEdit, NEW_RUN_ROW, RUN_EDIT_FLAGS, runFieldText, type NewRunTarget, type RunEdit, type RunEditFlag, type RunEditResult, type RunTextField } from "~/lib/runEdit";
+import { applyRunEdit, dropChangedEdits, NEW_RUN_ROW, RUN_EDIT_FLAGS, runFieldText, type NewRunTarget, type RunChange, type RunEdit, type RunEditFlag, type RunEditResult, type RunTextField } from "~/lib/runEdit";
 import { CARD_FLAGS, cardRentStatus, type RunRow } from "~/lib/runs";
 import { isRecordEmpty } from "~/lib/utils";
 
@@ -33,6 +33,16 @@ const FLAG_LABELS: Record<RunEditFlag, string> = {
   cardreturned: "Returned",
 };
 
+const FIELD_LABELS: Record<RunTextField, string> = {
+  lastname: "Last name",
+  firstname: "First name",
+  registration: "Registration",
+  siid: "SI",
+  starttimems: "Start",
+  finishtimems: "Finish",
+  timems: "Time",
+};
+
 const NO_EDIT: RunEdit = { text: {}, flags: {} };
 
 function DetailItem(props: { label: string; children: JSX.Element }) {
@@ -46,8 +56,9 @@ function DetailItem(props: { label: string; children: JSX.Element }) {
 
 /**
  * Detail of a run, open while `row` or `newRun` is set; with `newRun` a new competitor and their runs in all the stages are created.
- * The competitor's runs in all the stages are edited in a tab per stage. Fields not edited follow the live changes of the row,
- * the runs of the other stages are loaded on opening.
+ * The competitor's runs in all the stages are edited in a tab per stage. The row follows the live changes, a field changed
+ * by somebody else replaces its edit. The runs of the other stages are loaded on opening. The save fails when a changed value
+ * is not in the DB anymore, so a change by somebody else is never overwritten.
  */
 export default function RunDetailDialog(props: {
   eventId: number;
@@ -77,10 +88,8 @@ export default function RunDetailDialog(props: {
   const [saving, setSaving] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
 
-  /** Competitor already created for the new run, set when the save failed after that. */
+  /** Competitor already created for the new run, set when the save of their runs failed. */
   let createdCompetitorId: number | undefined;
-  /** IDs of their runs already created, by stage. */
-  const createdRunIds = new Map<number, number>();
 
   const openRow = () => props.newRun ? NEW_RUN_ROW : props.row;
   // The last row stays shown while the dialog is closing.
@@ -88,12 +97,13 @@ export default function RunDetailDialog(props: {
   const isNew = () => shownRow() === NEW_RUN_ROW;
   const stages = () => Array.from({ length: Math.max(props.stageCount, props.stageId) }, (_, i) => i + 1);
 
-  createEffect(on(() => openRow()?.id, id => {
+  // A memo, `on` alone would run the effect on every live change of the row, the edits would be lost.
+  const openRowId = createMemo(() => openRow()?.id);
+  createEffect(on(openRowId, id => {
     if (id === undefined) return;
     setEdits({});
     setTab(String(props.stageId));
     createdCompetitorId = undefined;
-    createdRunIds.clear();
     setStageRuns(new Map());
     setStageRunsError(undefined);
     const request = ++stageRunsRequest;
@@ -106,6 +116,18 @@ export default function RunDetailDialog(props: {
       .catch(error => { if (request === stageRunsRequest) setStageRunsError(errorMessage(error)); })
       .finally(() => { if (request === stageRunsRequest) setStageRunsLoading(false); });
   }));
+
+  /** A live change by somebody else replaces the edit of the field, the save would fail with it. */
+  const replaceChangedEdits = (prevRow: RunRow | undefined, row: RunRow | undefined) => {
+    if (!row || !prevRow || row.id !== prevRow.id || props.newRun) return;
+    const { edit, dropped } = dropChangedEdits(untrack(() => editOf(props.stageId)), prevRow, row);
+    if (dropped.length === 0) return;
+    setEdits(prev => ({ ...prev, [props.stageId]: edit }));
+    const labels = dropped.map(field => field in FIELD_LABELS ? FIELD_LABELS[field as RunTextField] : FLAG_LABELS[field as RunEditFlag]);
+    showToast({ title: "Run changed by somebody else", description: `Your edits replaced by the new values: ${labels.join(", ")}` });
+  };
+  // While saving, the own change comes too, the changes are checked after a failed save then.
+  createEffect(on(() => props.row, (row, prevRow) => { if (!saving()) replaceChangedEdits(prevRow, row); }, { defer: true }));
 
   const editOf = (stageId: number) => edits()[stageId] ?? NO_EDIT;
   const updateEdit = (stageId: number, update: (prev: RunEdit) => RunEdit) =>
@@ -175,35 +197,29 @@ export default function RunDetailDialog(props: {
     if (!change) return;
     setSaving(true);
     try {
-      // When a later call fails, the repeated save must not create the same records again.
+      // When saving the runs fails, the repeated save must not create the competitor again.
+      let competitor: RunChange["competitor"] | undefined;
       if (createdCompetitorId === undefined) {
         createdCompetitorId = await api.insertCompetitor(props.eventId, target.classId, change.competitor);
       } else {
         // All the fields, one filled in the failed save may be cleared now.
         const { lastname, firstname, registration } = change.competitor;
-        await api.updateCompetitor(props.eventId, createdCompetitorId, { lastname, firstname, registration });
+        competitor = { lastname, firstname, registration };
       }
       // Like in QuickEvent, the competitor has a run in every stage, the SI and its rent are common to all of them unless edited.
       const main = result()?.row;
       const common = { siid: main?.siid, cardlent: main?.cardlent ?? false };
-      for (let stageId = 1; stageId <= target.stageCount; stageId++) {
-        if (stageId === target.stageId) continue;
-        const run = { ...common, ...resultOf(stageId)?.change.run };
-        const runId = createdRunIds.get(stageId);
-        if (runId === undefined) {
-          createdRunIds.set(stageId, await api.insertRun(props.eventId, createdCompetitorId, stageId, run));
-        } else {
-          await api.updateRun(props.eventId, runId, run);
-        }
-      }
-      // The edited run is the last one, so it never has to be updated by a repeated save.
-      await api.insertRun(props.eventId, createdCompetitorId, target.stageId, change.run);
+      const runs = Array.from({ length: target.stageCount }, (_, i) => i + 1).map(stageId => ({
+        stageId,
+        run: stageId === target.stageId ? change.run : { ...common, ...resultOf(stageId)?.change.run },
+      }));
+      await api.insertCompetitorRuns(props.eventId, createdCompetitorId, runs, competitor);
       showToast({ title: "Competitor created" });
       props.onClose();
     } catch (error) {
       const description = createdCompetitorId === undefined
         ? errorMessage(error)
-        : `The competitor was created, but not all their runs, save again to finish it. ${errorMessage(error)}`;
+        : `The competitor was created, but not their runs, save again to finish it. ${errorMessage(error)}`;
       showToast({ title: "Create competitor error", description, variant: "destructive" });
     } finally {
       setSaving(false);
@@ -219,20 +235,22 @@ export default function RunDetailDialog(props: {
     const row = props.row;
     const change = result()?.change;
     if (!row || !change || !canSave()) return;
-    // The dialog's stage last, the dialog closes when its run is gone.
-    const runChanges = [...stages().filter(stageId => stageId !== props.stageId), props.stageId]
-      .map(stageId => resultOf(stageId))
-      .filter(stageResult => stageResult !== undefined && !isRecordEmpty(stageResult.change.run));
+    // The rows as they were read, their values are expected in the DB.
+    const runs = stages().flatMap(stageId => {
+      const stageRun = stageRow(stageId);
+      const stageResult = resultOf(stageId);
+      return stageRun && stageResult ? [{ row: stageRun, change: stageResult.change.run }] : [];
+    });
     setSaving(true);
     try {
-      // Separate calls, when one fails, the dialog stays open and the save can be repeated.
-      if (!isRecordEmpty(change.competitor)) await api.updateCompetitor(props.eventId, row.competitor_id, change.competitor);
-      for (const stageResult of runChanges) await api.updateRun(props.eventId, stageResult!.row.id, stageResult!.change.run);
-      showToast({ title: runChanges.length > 1 ? "Runs updated" : "Run updated" });
+      await api.saveCompetitorRuns(props.eventId, { row, change: change.competitor }, runs);
+      const runCount = runs.filter(run => !isRecordEmpty(run.change)).length;
+      showToast({ title: runCount > 1 ? "Runs updated" : "Run updated" });
       // The run may be gone and another one opened meanwhile.
       if (props.row?.id === row.id) props.onClose();
     } catch (error) {
       showToast({ title: "Update run error", description: errorMessage(error), variant: "destructive" });
+      replaceChangedEdits(row, props.row);
     } finally {
       setSaving(false);
     }
@@ -247,14 +265,12 @@ export default function RunDetailDialog(props: {
     setDeleting(true);
     try {
       const runIds = await api.listCompetitorRunIds(props.eventId, row.competitor_id);
-      // The shown run is the last one, the dialog closes when it is gone and the delete could not be repeated.
-      for (const runId of [...runIds.filter(id => id !== row.id), row.id]) await api.deleteRun(props.eventId, runId);
-      await api.deleteCompetitor(props.eventId, row.competitor_id);
+      await api.deleteCompetitor(props.eventId, row.competitor_id, runIds);
       showToast({ title: "Competitor deleted" });
       // Another run may be opened meanwhile.
       if (props.row?.id === row.id) props.onClose();
     } catch (error) {
-      showToast({ title: "Delete competitor error", description: `Some of their runs may be already deleted. ${errorMessage(error)}`, variant: "destructive" });
+      showToast({ title: "Delete competitor error", description: errorMessage(error), variant: "destructive" });
     } finally {
       setDeleting(false);
     }
@@ -268,7 +284,7 @@ export default function RunDetailDialog(props: {
     return row ? runFieldText(row, field, props.stageStart(stageId)) : "";
   };
 
-  const Field = (p: { stageId: number; field: RunTextField; label: string; type?: "text" | "number"; placeholder?: string; disabled?: boolean }) => {
+  const Field = (p: { stageId: number; field: RunTextField; type?: "text" | "number"; placeholder?: string; disabled?: boolean }) => {
     return (
       <TextField
         value={fieldText(p.stageId, p.field)}
@@ -276,7 +292,7 @@ export default function RunDetailDialog(props: {
         disabled={disabled() || p.disabled}
         validationState={resultOf(p.stageId)?.errors[p.field] ? "invalid" : "valid"}
       >
-        <TextFieldLabel>{p.label}</TextFieldLabel>
+        <TextFieldLabel>{FIELD_LABELS[p.field]}</TextFieldLabel>
         <TextFieldInput type={p.type ?? "text"} min={p.type === "number" ? 1 : undefined} placeholder={p.placeholder} autocomplete="off" />
         <TextFieldErrorMessage>{resultOf(p.stageId)?.errors[p.field]}</TextFieldErrorMessage>
       </TextField>
@@ -330,15 +346,15 @@ export default function RunDetailDialog(props: {
     return (
       <div class="space-y-4">
         <div class="grid grid-cols-2 gap-3">
-          <Field stageId={p.stageId} field="siid" label="SI" type="number" />
+          <Field stageId={p.stageId} field="siid" type="number" />
           <Show
             when={p.stageId === props.stageId && props.startSlots}
-            fallback={<Field stageId={p.stageId} field="starttimems" label="Start" placeholder="hh:mm:ss" disabled={noStageStart()} />}
+            fallback={<Field stageId={p.stageId} field="starttimems" placeholder="hh:mm:ss" disabled={noStageStart()} />}
           >
             <StartSelect />
           </Show>
-          <Field stageId={p.stageId} field="finishtimems" label="Finish" placeholder="hh:mm:ss" disabled={noStageStart()} />
-          <Field stageId={p.stageId} field="timems" label="Time" placeholder="m:ss" />
+          <Field stageId={p.stageId} field="finishtimems" placeholder="hh:mm:ss" disabled={noStageStart()} />
+          <Field stageId={p.stageId} field="timems" placeholder="m:ss" />
         </div>
 
         <fieldset class="grid grid-cols-2 gap-2 text-sm" disabled={disabled()}>
@@ -395,9 +411,9 @@ export default function RunDetailDialog(props: {
               </Show>
 
               <div class="grid grid-cols-2 gap-3">
-                <Field stageId={props.stageId} field="lastname" label="Last name" />
-                <Field stageId={props.stageId} field="firstname" label="First name" />
-                <Field stageId={props.stageId} field="registration" label="Registration" />
+                <Field stageId={props.stageId} field="lastname" />
+                <Field stageId={props.stageId} field="firstname" />
+                <Field stageId={props.stageId} field="registration" />
               </div>
 
               <Tabs value={tab()} onChange={setTab}>
