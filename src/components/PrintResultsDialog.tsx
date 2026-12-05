@@ -22,6 +22,7 @@ export default function PrintResultsDialog(props: {
   const { status } = useWsClient();
 
   const [selected, setSelected] = createSignal<Set<number>>(new Set());
+  const [classPerPage, setClassPerPage] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
 
   const classes = createLiveRows({
@@ -60,6 +61,7 @@ export default function PrintResultsDialog(props: {
         title,
         subtitle,
         footer: `Generated ${new Date().toLocaleString()}`,
+        classPerPage: classPerPage(),
         classes: picked.map(c => ({ name: c.name, rows: results.get(c.id) ?? [] })),
       });
       const fileTitle = props.stageCount > 1 ? `${title} - E${stage} results` : `${title} - results`;
@@ -101,6 +103,11 @@ export default function PrintResultsDialog(props: {
             </For>
           </Show>
         </div>
+
+        <label class="flex items-center gap-2">
+          <input type="checkbox" checked={classPerPage()} onChange={e => setClassPerPage(e.currentTarget.checked)} />
+          One class per page
+        </label>
 
         <DialogFooter>
           <Button variant="outline" onClick={props.onClose}>Cancel</Button>

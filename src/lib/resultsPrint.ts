@@ -10,6 +10,8 @@ export type ResultsPrint = {
   /** Text in the bottom line, e.g. when it was printed. */
   footer?: string;
   classes: PrintedClass[];
+  /** Starts every class on a new page, each page with its own header and footer, so the pages can be posted separately. */
+  classPerPage?: boolean;
 };
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -66,15 +68,29 @@ const STYLE = `
   col.reg { width: 25mm; }
   col.time { width: 18mm; }
   .empty { font-style: italic; }
+  section.page + section.page { break-before: page; }
   footer { margin-top: 4mm; border-top: 0.5pt solid #000; padding-top: 1mm; font-size: 8pt; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   @media screen {
     body { max-width: 190mm; margin: 0 auto; padding: 8mm 4mm; }
+    section.page + section.page { margin-top: 12mm; }
   }
 `;
 
-/** Standalone HTML document of the results, one table per class, for printing or publishing as a web page. */
+/** Standalone HTML document of the results, one table per class (optionally one class per page), for printing or publishing as a web page. */
 export function resultsPrintHtml(print: ResultsPrint): string {
+  const header = `
+  <header>
+    <h1>${escapeHtml(print.title)}</h1>
+    ${print.subtitle ? `<div class="subtitle">${escapeHtml(print.subtitle)}</div>` : ""}
+  </header>`;
+  const footer = print.footer ? `
+  <footer>${escapeHtml(print.footer)}</footer>` : "";
+  const body = print.classPerPage
+    ? print.classes.map(cls => `
+<section class="page">${header}${classSection(cls)}${footer}
+</section>`).join("")
+    : `${header}${print.classes.map(classSection).join("")}${footer}`;
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -83,13 +99,7 @@ export function resultsPrintHtml(print: ResultsPrint): string {
   <title>${escapeHtml(print.title)}</title>
   <style>${STYLE}</style>
 </head>
-<body>
-  <header>
-    <h1>${escapeHtml(print.title)}</h1>
-    ${print.subtitle ? `<div class="subtitle">${escapeHtml(print.subtitle)}</div>` : ""}
-  </header>
-  ${print.classes.map(classSection).join("")}
-  ${print.footer ? `<footer>${escapeHtml(print.footer)}</footer>` : ""}
+<body>${body}
 </body>
 </html>`;
 }

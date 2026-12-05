@@ -39,4 +39,26 @@ describe("resultsPrintHtml", () => {
   it("marks a class without runners", () => {
     expect(html).toContain("No runners");
   });
+
+  it("prints the classes on one page by default", () => {
+    expect(html).not.toContain(`<section class="page">`);
+    expect(html.match(/<header>/g)).toHaveLength(1);
+  });
+
+  it("starts every class on its own page with the header and footer", () => {
+    const paged = resultsPrintHtml({
+      title: "Cup",
+      footer: "Generated now",
+      classPerPage: true,
+      classes: [{ name: "H21", rows: [] }, { name: "D10", rows: [] }],
+    });
+    const pages = [...paged.matchAll(/<section class="page">([\s\S]*?)<\/section>/g)].map(m => m[1]);
+    expect(pages).toHaveLength(2);
+    for (const page of pages) {
+      expect(page).toContain("<h1>Cup</h1>");
+      expect(page).toContain("<footer>Generated now</footer>");
+    }
+    expect(pages[0]).toContain("H21");
+    expect(pages[1]).toContain("D10");
+  });
 });
