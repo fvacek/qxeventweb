@@ -59,6 +59,8 @@ function EventsTable() {
   const [formData, setFormData] = createSignal<EventRecord | null>(null);
   // The record as loaded when the dialog opened, the edits are diffed against it.
   let loadedRecord: EventRecord | null = null;
+  // Not a part of the event record, it is read separately and cannot be changed.
+  const [apiToken, setApiToken] = createSignal("");
   const [isProvisionalEvent, setIsProvisionalEvent] = createSignal(false);
 
   const isFormValid = () => !!(formData()?.name?.trim());
@@ -115,7 +117,7 @@ function EventsTable() {
   };
   const [qrCodeDataURL, setQrCodeDataURL] = createSignal<string>("");
 
-  // Regenerate QR code only when api_token changes
+  // Regenerate QR code only when the event URL changes
   createEffect(() => {
     const url = eventUrl();
     if (!url) {
@@ -128,9 +130,10 @@ function EventsTable() {
 
   const openEditRecordDialog = async (id: number, provisional = false) => {
     try {
-      const record = await api.readEventRecord(id);
+      const [record, token] = await Promise.all([api.eventRecord(id), api.apiToken(id)]);
       setIsProvisionalEvent(provisional);
       loadedRecord = record;
+      setApiToken(token);
       setFormData(record);
     } catch (error) {
       showToast({ title: "Open event error", description: errorMessage(error), variant: "destructive" });
@@ -140,6 +143,7 @@ function EventsTable() {
   const closeDialog = () => {
     loadedRecord = null;
     setFormData(null);
+    setApiToken("");
     setIsProvisionalEvent(false);
   };
 
@@ -152,15 +156,15 @@ function EventsTable() {
   };
 
   const deleteEditedRecord = async () => {
-    const record = formData();
-    if (record?.api_token) {
+    const token = apiToken();
+    if (formData() && token) {
       closeDialog();
-      await deleteRecordInDb(record.api_token);
+      await deleteRecordInDb(token);
     }
   };
 
-  // Diffed against the full loaded record: a table row lacks `config` and `api_token`,
-  // so diffing against it would send them as changed on every save.
+  // Diffed against the full loaded record: a table row lacks `config`,
+  // so diffing against it would send it as changed on every save.
   const updateRecordInDb = async (original: EventRecord, record: EventRecord) => {
     try {
       const change = copyRecordChanges(original, record);
@@ -332,7 +336,7 @@ function EventsTable() {
 
             <TextField readOnly>
               <TextFieldLabel>API token</TextFieldLabel>
-              <TextFieldInput value={formData()?.api_token || ""} type="text" readOnly />
+              <TextFieldInput value={apiToken()} type="text" readOnly />
             </TextField>
 
             {qrCodeDataURL() && (

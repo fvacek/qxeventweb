@@ -14,7 +14,6 @@ const eventRecord: EventRecord = {
   date: "2026-05-01",
   time: "10:00:00",
   stage_count: 1,
-  api_token: "token",
   owner: "owner@example.com",
   db_mode: "Master",
   config: { members: { "org@example.com": "Organizer", "user@example.com": "Member" } },

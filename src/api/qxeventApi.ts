@@ -1,5 +1,5 @@
 import type { RpcValue } from "libshv-js";
-import { number, parse } from "valibot";
+import { number, parse, string } from "valibot";
 
 import { useAppConfig } from "~/context/AppConfig";
 import { useWsClient } from "~/context/WsClient";
@@ -25,6 +25,11 @@ import {
   type EventTableRecord,
 } from "~/schema/event-record-schema";
 import { CONFIG_QUERY, RENTED_CARDS_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, competitorRunsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, searchRegistrationsQuery, stageResultsQuery } from "./sql";
+
+/** Parses the `eventRecord` result or the `eventRecordChng` signal param. */
+export function parseEventRecord(value: unknown): EventRecord {
+  return parse(EventRecordSchema, rpcMapToObject(value));
+}
 
 export type Registration = { registration?: string; firstname?: string; lastname?: string; siid?: number };
 
@@ -54,13 +59,13 @@ export function useQxEventApi() {
       return parse(CreateEventResultSchema, rpcMapToObject(result)).event_id;
     },
 
-    /** Full event record, including `api_token`, for editing. */
-    readEventRecord: async (eventId: number): Promise<EventRecord> =>
-      parse(EventRecordSchema, rpcMapToObject(await callEventCtl("readEventRecord", eventIdParam(eventId)))),
+    /** Event record, without the API token, see `apiToken`. Changes are signalled by `eventRecordChng`, see `parseEventRecord`. */
+    eventRecord: async (eventId: number): Promise<EventRecord> =>
+      parseEventRecord(await callEventCtl("eventRecord", eventIdParam(eventId))),
 
-    /** Event record of an opened event. */
-    eventData: async (eventId: number): Promise<EventRecord> =>
-      parse(EventRecordSchema, rpcMapToObject(await callEventCtl("eventData", eventIdParam(eventId)))),
+    /** API token of the event, for its owner, the token holder and Service users only. */
+    apiToken: async (eventId: number): Promise<string> =>
+      parse(string(), await callEventCtl("apiToken", eventIdParam(eventId))),
 
     updateEventRecord: async (eventId: number, change: Record<string, RpcValue>): Promise<void> => {
       const params = parse(UpdateEventRecordParamSchema, { event_id: eventId, change });

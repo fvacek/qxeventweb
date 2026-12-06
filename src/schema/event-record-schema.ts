@@ -17,7 +17,6 @@ export const EventRecordSchema = v.object({
   /** Local time of the event start, `HH:MM:SS` */
   time: v.optional(v.string()),
   stage_count: v.number(),
-  api_token: v.string(),
   owner: v.string(),
   db_mode: EventDbModeSchema,
   config: v.optional(EventConfigSchema),

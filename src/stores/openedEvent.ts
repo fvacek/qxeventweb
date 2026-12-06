@@ -3,17 +3,16 @@ import { createStore, reconcile } from "solid-js/store";
 import { ShvRI } from "libshv-js";
 import { parse } from "valibot";
 
-import { useQxEventApi } from "~/api/qxeventApi";
+import { parseEventRecord, useQxEventApi } from "~/api/qxeventApi";
 import { showToast } from "~/components/ui/toast";
 import { useAppConfig } from "~/context/AppConfig";
-import { useSubscribe } from "~/context/SubscribeContext";
 import { useWsClient } from "~/context/WsClient";
 import { createEmitter } from "~/lib/emitter";
 import { EventConfig } from "~/lib/eventConfig";
 import { createDebounced, errorMessage } from "~/lib/reactive";
 import { subscribeSignal } from "~/lib/rpc";
 import type { EventRecord } from "~/schema/event-record-schema";
-import { RecChngSchema, SqlOperation, type RecChng } from "~/schema/rpc-sql-schema";
+import { RecChngSchema, type RecChng } from "~/schema/rpc-sql-schema";
 
 const RELOAD_DEBOUNCE_MS = 300;
 
@@ -25,7 +24,6 @@ export function createOpenedEvent(eventId: () => number) {
   const api = useQxEventApi();
   const appConfig = useAppConfig();
   const { wsClient, status } = useWsClient();
-  const { onRecchng: onEventsRecchng } = useSubscribe();
 
   const [workingStage, setWorkingStage] = createSignal<number | undefined>(undefined);
   const [eventConfig, setEventConfig] = createStore(new EventConfig());
@@ -47,7 +45,7 @@ export function createOpenedEvent(eventId: () => number) {
   let eventRecordSeq = 0;
   const reloadEventRecord = async () => {
     const seq = ++eventRecordSeq;
-    const record = await api.eventData(eventId());
+    const record = await api.eventRecord(eventId());
     if (seq === eventRecordSeq) setEventRecord(record);
   };
 
@@ -112,7 +110,6 @@ export function createOpenedEvent(eventId: () => number) {
   }, RELOAD_DEBOUNCE_MS);
   // Config is saved in batches (one recchng per key), so the reload is debounced.
   const scheduleConfigReload = debouncedReload(reloadConfigTable, "event config");
-  const scheduleEventRecordReload = debouncedReload(reloadEventRecord, "event record");
   // A DB replacement emits `isOpenChng` false and true right after each other, they are handled as one reset.
   // The reset reopens a closed event, the page shows it, so it has to be open.
   const scheduleEventReset = debouncedReload(() => loadEvent(true), "event");
@@ -132,6 +129,19 @@ export function createOpenedEvent(eventId: () => number) {
       }
     });
 
+    // Owner and members come from the event record, so organizer rights follow changes made while the event is open.
+    subscribeSignal(client, ShvRI.fromPathMethodSignal(appConfig.eventCtlApiPath(), "eventRecord", "eventRecordChng"), (_path, _signal, param) => {
+      try {
+        const record = parseEventRecord(param);
+        if (record.id !== id) return;
+        // The signal carries the current record, a reload still in flight would overwrite it with an older one.
+        ++eventRecordSeq;
+        setEventRecord(record);
+      } catch (e) {
+        console.error("Error parsing eventRecordChng:", e, param);
+      }
+    });
+
     // qxeventd closes the event when its DB is replaced (and reopens it), on expiry or on request;
     // the data shown may be stale then, so the whole event state is reset and reloaded.
     subscribeSignal(client, ShvRI.fromPathMethodSignal(appConfig.eventApiPath(id), "", "isOpenChng"), (_path, _signal, param) => {
@@ -145,14 +155,6 @@ export function createOpenedEvent(eventId: () => number) {
   // directly; re-read the config instead (e.g. QuickEvent changing event.currentStageId).
   eventRecchng.listen(recchng => {
     if (recchng.table.toLowerCase() === "config") scheduleConfigReload();
-  });
-
-  // The events table lives in qxeventd's DB (SubscribeContext), not the event DB; owner and members
-  // come from there, so organizer rights follow changes made while the event is open.
-  onEventsRecchng(recchng => {
-    if (recchng.table !== "events" || recchng.op !== SqlOperation.Update) return;
-    if (recchng.id !== eventId()) return;
-    scheduleEventRecordReload();
   });
 
   return {
