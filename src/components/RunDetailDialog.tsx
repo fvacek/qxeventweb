@@ -12,6 +12,7 @@ import { TextField, TextFieldErrorMessage, TextFieldInput, TextFieldLabel } from
 import { showToast } from "~/components/ui/toast";
 import { ResultStatusBadge } from "~/components/ResultStatusBadge";
 import { RegistrationSearch } from "~/components/RegistrationSearch";
+import CardDialog, { type CardTarget } from "~/components/CardDialog";
 import { useQxEventApi, type Registration } from "~/api/qxeventApi";
 import { errorMessage } from "~/lib/reactive";
 import { compareOptional, formatStartTime, fullName } from "~/lib/runnerEntry";
@@ -54,6 +55,13 @@ function DetailItem(props: { label: string; children: JSX.Element }) {
   );
 }
 
+/** Seconds since midnight of the run's start, undefined without the start or the stage start. */
+function startDayTime(starttimems: number | undefined, stageStart: Date | undefined): number | undefined {
+  if (starttimems === undefined || !stageStart) return undefined;
+  const date = new Date(stageStart.getTime() + starttimems);
+  return date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds();
+}
+
 /**
  * Detail of a run, open while `row` or `newRun` is set; with `newRun` a new competitor and their runs in all the stages are created.
  * The competitor's runs in all the stages are edited in a tab per stage. The row follows the live changes, a field changed
@@ -87,6 +95,7 @@ export default function RunDetailDialog(props: {
   let stageRunsRequest = 0;
   const [saving, setSaving] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
+  const [cardTarget, setCardTarget] = createSignal<CardTarget | undefined>(undefined);
 
   /** Competitor already created for the new run, set when the save of their runs failed. */
   let createdCompetitorId: number | undefined;
@@ -100,6 +109,7 @@ export default function RunDetailDialog(props: {
   // A memo, `on` alone would run the effect on every live change of the row, the edits would be lost.
   const openRowId = createMemo(() => openRow()?.id);
   createEffect(on(openRowId, id => {
+    setCardTarget(undefined);
     if (id === undefined) return;
     setEdits({});
     setTab(String(props.stageId));
@@ -375,17 +385,34 @@ export default function RunDetailDialog(props: {
           </label>
         </fieldset>
 
-        <dl class="grid grid-cols-2 gap-x-6 text-sm">
-          <DetailItem label="Status">
-            <Show when={runStatus(stageResult())} fallback="—">
-              {(status) => <ResultStatusBadge status={status()} />}
+        <div class="flex items-center gap-4">
+          <dl class="grid flex-1 grid-cols-2 gap-x-6 text-sm">
+            <DetailItem label="Status">
+              <Show when={runStatus(stageResult())} fallback="—">
+                {(status) => <ResultStatusBadge status={status()} />}
+              </Show>
+            </DetailItem>
+            {/*<DetailItem label="Card">{cardRentStatus(stageResult(), inRentTable(p.stageId))}</DetailItem>*/}
+            <Show when={!isNew()}>
+              <DetailItem label="Run ID">{p.row.id}</DetailItem>
             </Show>
-          </DetailItem>
-          {/*<DetailItem label="Card">{cardRentStatus(stageResult(), inRentTable(p.stageId))}</DetailItem>*/}
+          </dl>
           <Show when={!isNew()}>
-            <DetailItem label="Run ID">{p.row.id}</DetailItem>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCardTarget({
+                runId: p.row.id,
+                title: [fullName(result()?.row.lastname, result()?.row.firstname), stages().length > 1 ? `Stage ${p.stageId}` : ""].filter(t => t).join(", "),
+                className: props.className,
+                runStart: startDayTime(p.row.starttimems, props.stageStart(p.stageId)),
+              })}
+            >
+              Show card
+            </Button>
           </Show>
-        </dl>
+        </div>
       </div>
     );
   };
@@ -471,6 +498,7 @@ export default function RunDetailDialog(props: {
             </form>
           )}
         </Show>
+        <CardDialog eventId={props.eventId} target={cardTarget()} onClose={() => setCardTarget(undefined)} />
       </DialogContent>
     </Dialog>
   );

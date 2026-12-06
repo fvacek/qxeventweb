@@ -10,6 +10,7 @@ import { parseEventConfig, type EventConfig } from "~/lib/eventConfig";
 import { parseClassDefs, type ClassDef } from "~/lib/classDef";
 import { optionalNumber, parseClassResultRows, parseResultRows, rankResults, type ResultRow } from "~/lib/results";
 import { deleteCompetitorRpcParams, insertCompetitorRpcParams, insertCompetitorRunsRpcParams, saveCompetitorRunsRpcParams, swapStartsRpcParams, updateRunRpcParams, type RunChange } from "~/lib/runEdit";
+import { parseReadCard, type ReadCard } from "~/lib/card";
 import { parseRunRows, parseStageRunRows, sortRuns, type RunRow } from "~/lib/runs";
 import { lateEntryRpcParams, parseRunnerEntryRows, parseRunnerRows, type LateEntry, type RunnerEntryRow } from "~/lib/runnerEntry";
 import {
@@ -24,7 +25,7 @@ import {
   type EventRecord,
   type EventTableRecord,
 } from "~/schema/event-record-schema";
-import { CONFIG_QUERY, RENTED_CARDS_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, competitorRunsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runsQuery, searchRegistrationsQuery, stageResultsQuery } from "./sql";
+import { CONFIG_QUERY, RENTED_CARDS_QUERY, classRunsQuery, classesQuery, competitorRunIdsQuery, competitorRunsQuery, lateEntriesQuery, registrationQuery, resultsQuery, runCardQuery, runsQuery, searchRegistrationsQuery, stageResultsQuery } from "./sql";
 
 /** Parses the `eventRecord` result or the `eventRecordChng` signal param. */
 export function parseEventRecord(value: unknown): EventRecord {
@@ -133,6 +134,10 @@ export function useQxEventApi() {
       const table = createSqlTable(await query(eventId, RENTED_CARDS_QUERY));
       return Array.from({ length: table.rowCount() }, (_, i) => parse(number(), table.get(i, "siid")));
     },
+
+    /** The last card read out for the run, undefined when there is none. */
+    getRunCard: async (eventId: number, runId: number): Promise<ReadCard | undefined> =>
+      parseReadCard(await query(eventId, runCardQuery(runId))),
 
     /** The competitor's runs by stage ID, without the competitor's name and registration. */
     listCompetitorRuns: async (eventId: number, competitorId: number): Promise<Map<number, RunRow>> =>

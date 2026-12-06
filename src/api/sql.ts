@@ -117,6 +117,15 @@ export function classRunsQuery(classId: number, stage: number): string {
 /** SI numbers in the event's table of rented cards. */
 export const RENTED_CARDS_QUERY = "SELECT siid FROM lentcards WHERE NOT ignored";
 
+/** The last card read out for the run, see `parseReadCard`. */
+export function runCardQuery(runId: number): string {
+  return `SELECT id, siId, checkTime, startTime, finishTime, punches
+    FROM cards
+    WHERE runId = ${sqlInt(runId)}
+    ORDER BY id DESC
+    LIMIT 1`;
+}
+
 /**
  * The competitor's runs in all the stages with the stage ID, see `parseStageRunRows`. Without the competitor's fields,
  * they are the same in every stage and the caller has them already.
