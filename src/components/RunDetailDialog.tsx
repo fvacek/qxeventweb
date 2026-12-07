@@ -297,6 +297,7 @@ export default function RunDetailDialog(props: {
   const Field = (p: { stageId: number; field: RunTextField; type?: "text" | "number"; placeholder?: string; disabled?: boolean }) => {
     return (
       <TextField
+        class="min-w-0"
         value={fieldText(p.stageId, p.field)}
         onChange={(value: string) => setText(p.stageId, p.field, value)}
         disabled={disabled() || p.disabled}
@@ -332,7 +333,7 @@ export default function RunDetailDialog(props: {
   const StartSelect = () => {
     const id = createUniqueId();
     return (
-      <div class="flex flex-col gap-1">
+      <div class="flex min-w-0 flex-col gap-1">
         <label for={id} class="text-sm font-medium leading-none">Start</label>
         <select
           id={id}
@@ -367,14 +368,14 @@ export default function RunDetailDialog(props: {
           <Field stageId={p.stageId} field="timems" placeholder="m:ss" />
         </div>
 
-        <fieldset class="grid grid-cols-2 gap-2 text-sm" disabled={disabled()}>
+        <fieldset class="grid min-w-0 grid-cols-2 gap-2 text-sm" disabled={disabled()}>
           <legend class="mb-2 font-medium">Flags</legend>
           <For each={RUN_EDIT_FLAGS}>
             {(flag) => <FlagCheckbox stageId={p.stageId} flag={flag} />}
           </For>
         </fieldset>
 
-        <fieldset class="grid grid-cols-2 gap-2 text-sm" disabled={disabled()}>
+        <fieldset class="grid min-w-0 grid-cols-2 gap-2 text-sm" disabled={disabled()}>
           <legend class="mb-2 font-medium">Card flags</legend>
           <For each={CARD_FLAGS}>
             {(flag) => <FlagCheckbox stageId={p.stageId} flag={flag} />}
@@ -385,8 +386,8 @@ export default function RunDetailDialog(props: {
           </label>
         </fieldset>
 
-        <div class="flex items-center gap-4">
-          <dl class="grid flex-1 grid-cols-2 gap-x-6 text-sm">
+        <div class="flex items-center gap-2 sm:gap-4">
+          <dl class="grid min-w-0 flex-1 grid-cols-2 gap-x-3 text-sm sm:gap-x-6">
             <DetailItem label="Status">
               <Show when={runStatus(stageResult())} fallback="—">
                 {(status) => <ResultStatusBadge status={status()} />}
@@ -422,7 +423,7 @@ export default function RunDetailDialog(props: {
       <DialogContent class="max-w-md">
         <Show when={shownRow()}>
           {(row) => (
-            <form class="space-y-4" onSubmit={save}>
+            <form class="min-w-0 space-y-4" onSubmit={save}>
               <DialogHeader>
                 <DialogTitle>{isNew() ? "New entry" : fullName(row().lastname, row().firstname) || "Run detail"}</DialogTitle>
               </DialogHeader>
@@ -477,7 +478,7 @@ export default function RunDetailDialog(props: {
                 </For>
               </Tabs>
 
-              <dl class="grid grid-cols-2 gap-x-6 text-sm">
+              <dl class="grid grid-cols-2 gap-x-3 text-sm sm:gap-x-6">
                 <DetailItem label="Class">{props.className || "—"}</DetailItem>
                 <Show when={!isNew()}>
                   <DetailItem label="Competitor ID">{row().competitor_id}</DetailItem>
